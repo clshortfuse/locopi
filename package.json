@@ -422,7 +422,7 @@
     "assets:render": "npm run assets:status-font && npx --yes @resvg/resvg-js-cli --fit-width 128 media/icon.svg media/icon.png && npx --yes @resvg/resvg-js-cli media/promo.svg media/promo.png",
     "assets:status-font": "npx --yes svgtofont --sources media/status-icons --output out/status-font --fontName locopi && node -e \"fs.copyFileSync('out/status-font/locopi.woff', 'media/locopi.woff')\"",
     "check": "tsc -p tsconfig.json --noEmit",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=lib/**/*.js --test-coverage-lines=57 --test-coverage-branches=68 --test-coverage-functions=51 test/*.test.js",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=lib/**/*.js --test-coverage-lines=84 --test-coverage-branches=73 --test-coverage-functions=83 test/*.test.js",
     "lint": "eslint .",
     "package:check": "npm run types && node scripts/check-package.js && npm pack --dry-run",
     "package:vsix": "npm run types && node scripts/check-package.js && node scripts/package-vsix.js",
