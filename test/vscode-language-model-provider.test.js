@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createLocopiLanguageModelProvider, registerLocopiLanguageModelProvider, VSCODE_LANGUAGE_MODEL_USAGE_MIME } from "../lib/vscode/language-model-provider.js";
+import { createLocopiLanguageModelProvider, languageModelInformationFromLocalModel, registerLocopiLanguageModelProvider, VSCODE_LANGUAGE_MODEL_USAGE_MIME } from "../lib/vscode/language-model-provider.js";
 
 /** @param {Record<string, unknown>} [values] */
 function createVscodeApi(values = {}) {
@@ -108,6 +108,77 @@ test("returns fallback model immediately for silent model catalog requests", asy
 
     assert.deepEqual((models ?? []).map((model) => ({ id: model.id, name: model.name, detail: model.detail, isUserSelectable: Reflect.get(model, "isUserSelectable") })), [{ id: "local-model", name: "local-model", detail: "$(locopi) Model catalog loading", isUserSelectable: true }]);
     assert.deepEqual(urls, ["http://localhost:1234/v1/models"]);
+  } finally {
+    restore();
+  }
+});
+
+test("advertises agent mode and per-model configuration for tool-capable models", () => {
+  const configuration = /** @type {import("../lib/vscode/configuration.js").LocopiConfiguration} */ ({
+    provider: "openai-compatible",
+    model: "agent-model",
+    baseUrl: "http://localhost:1234/v1",
+    openaiEndpoint: "chat-completions",
+    endpointDiscovery: ["openai-compatible"],
+    authMode: "none",
+    autoLoadModels: true,
+    maxOutputTokens: 0,
+    maxInputTokens: 0,
+    temperature: undefined,
+    streamIdleTimeoutMs: 120_000,
+    editProgressIntervalMs: 30_000,
+    inlineCompletions: { enabled: false, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
+    chatParticipantModelSource: "selected",
+    imageInput: "auto",
+    toolCalling: "auto",
+    toolStrict: true,
+    useModelDefaultCompactionLimit: true,
+    compactionFallbackStrategy: "ninety-percent",
+    debugLevel: "off",
+    chatInstructions: "",
+    chatInstructionsMode: "optional",
+    chatInstructionsRegexPattern: "",
+    chatInstructionsRegexReplacement: "",
+    chatInstructionsRegexFlags: "g"
+  });
+
+  const information = languageModelInformationFromLocalModel({ id: "agent-model", name: "Agent Model", contextWindow: 32_768, toolCalling: true }, configuration);
+  const capabilities = /** @type {Record<string, unknown>} */ (information.capabilities);
+  const schema = /** @type {{ properties?: Record<string, Record<string, unknown>> }} */ (information.configurationSchema);
+
+  assert.equal(information.isBYOK, true);
+  assert.equal(information.isUserSelectable, true);
+  assert.equal(capabilities.agentMode, true);
+  assert.deepEqual(capabilities.editTools, ["apply-patch"]);
+  assert.equal(schema.properties?.temperature?.maximum, 2);
+  assert.equal(schema.properties?.maxOutputTokens?.default, 16_384);
+  assert.deepEqual(schema.properties?.contextSize?.enum, [14_745, 16_384]);
+});
+
+test("applies persisted model configuration to local requests", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return Response.json({ data: [{ id: "local-model", owned_by: "local" }] });
+    }
+    requestBody = JSON.parse(String(init?.body));
+    return Response.json({ choices: [{ message: { content: "configured" } }] });
+  });
+
+  try {
+    const vscode = createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" });
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+    await provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model", name: "local-model", family: "local", version: "local-model", maxInputTokens: 1000, maxOutputTokens: 100, capabilities: {} }),
+      [/** @type {import("vscode").LanguageModelChatRequestMessage} */ (/** @type {unknown} */ ({ role: vscode.LanguageModelChatMessageRole.User, name: undefined, content: [new vscode.LanguageModelTextPart("configure me")] }))],
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({ requestInitiator: "test", tools: [], toolMode: vscode.LanguageModelChatToolMode.Auto, modelConfiguration: { temperature: 0.25, maxOutputTokens: 80 } }),
+      fakeProgress(),
+      cancellationToken()
+    );
+
+    assert.equal(requestBody?.temperature, 0.25);
+    assert.equal(requestBody?.max_tokens, 80);
   } finally {
     restore();
   }

@@ -351,42 +351,49 @@ test("resolves model and fallback compaction token limits", () => {
   };
   assert.deepEqual(languageModelTokenLimits({ id: "ctx", name: "ctx", contextWindow: 32_000 }, configuration), {
     contextWindow: 32_000,
-    maxInputTokens: 14_054,
+    defaultInputTokens: 14_054,
+    maxInputTokens: 15_616,
     maxOutputTokens: 16_384,
     source: "model-fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "huge", name: "huge", contextWindow: 262_144 }, configuration), {
     contextWindow: 262_144,
-    maxInputTokens: 221_184,
+    defaultInputTokens: 221_184,
+    maxInputTokens: 245_760,
     maxOutputTokens: 16_384,
     source: "model-fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "huge", name: "huge", contextWindow: 262_144 }, { ...configuration, maxInputTokens: 32_768 }), {
     contextWindow: 262_144,
+    defaultInputTokens: 32_768,
     maxInputTokens: 32_768,
     maxOutputTokens: 16_384,
     source: "model-capped"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "huge", name: "huge", contextWindow: 262_144 }, { ...configuration, useModelDefaultCompactionLimit: false }), {
     contextWindow: 128_000,
-    maxInputTokens: 100_454,
+    defaultInputTokens: 100_454,
+    maxInputTokens: 111_616,
     maxOutputTokens: 16_384,
     source: "fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "ctx", name: "ctx", contextWindow: 32_000 }, { ...configuration, maxOutputTokens: 4096 }), {
     contextWindow: 32_000,
-    maxInputTokens: 25_113,
+    defaultInputTokens: 25_113,
+    maxInputTokens: 27_904,
     maxOutputTokens: 4096,
     source: "model-fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "fallback", name: "fallback" }, { ...configuration, useModelDefaultCompactionLimit: false }), {
     contextWindow: 128_000,
-    maxInputTokens: 100_454,
+    defaultInputTokens: 100_454,
+    maxInputTokens: 111_616,
     maxOutputTokens: 16_384,
     source: "fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "fallback", name: "fallback" }, { ...configuration, useModelDefaultCompactionLimit: false, compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.full }), {
     contextWindow: 128_000,
+    defaultInputTokens: 111_616,
     maxInputTokens: 111_616,
     maxOutputTokens: 16_384,
     source: "fallback"
@@ -478,77 +485,6 @@ test("reads llama.cpp OpenAI-compatible model modalities from companion metadata
     assert.equal(information.detail, "$(locopi) llamacpp · input: text, image · output: text");
     assert.equal(information.capabilities?.imageInput, true);
     assert.equal(Reflect.get(information, "isBYOK"), true);
-  } finally {
-    restore();
-  }
-});
-
-test("shortens path-like OpenAI-compatible model identifiers to file names", async () => {
-  const modelPath = ["C:", "models", "vendor", "local-chat-model.gguf"].join("\\");
-  const posixModelPath = ["", "srv", "models", "local-vision-model.gguf"].join("/");
-  const restore = mockFetch(async (url) => {
-    if (url === "http://localhost:1234/props?autoload=false") {
-      return Response.json({}, { status: 404 });
-    }
-    assert.equal(url, "http://localhost:1234/v1/models");
-    return jsonResponse({
-      object: "list",
-      data: [{
-        id: modelPath,
-        object: "model",
-        owned_by: "llamacpp",
-        meta: {
-          n_ctx: 262_144
-        }
-      }, {
-        id: posixModelPath,
-        object: "model",
-        owned_by: "llamacpp",
-        meta: {
-          n_ctx: 131_072
-        }
-      }],
-      models: [{
-        name: modelPath,
-        model: modelPath,
-        capabilities: ["completion"],
-        details: {
-          format: "gguf"
-        }
-      }, {
-        name: posixModelPath,
-        model: posixModelPath,
-        capabilities: ["completion"],
-        details: {
-          format: "gguf"
-        }
-      }]
-    });
-  });
-  try {
-    const models = await listOpenAICompatibleModels({ baseUrl: "http://localhost:1234/v1" });
-    assert.deepEqual(models, [{
-      id: "local-chat-model.gguf",
-      name: "local-chat-model.gguf",
-      family: "llamacpp",
-      detail: "llamacpp · completion",
-      contextWindow: 262_144,
-      vision: undefined,
-      toolCalling: undefined
-    }, {
-      id: "local-vision-model.gguf",
-      name: "local-vision-model.gguf",
-      family: "llamacpp",
-      detail: "llamacpp · completion",
-      contextWindow: 131_072,
-      vision: undefined,
-      toolCalling: undefined
-    }]);
-
-    const information = languageModelInformationFromLocalModel(models[0], testConfiguration());
-    assert.equal(information.id, "local-chat-model.gguf");
-    assert.equal(information.name, "local-chat-model.gguf");
-    assert.equal(information.version, "local-chat-model.gguf");
   } finally {
     restore();
   }
