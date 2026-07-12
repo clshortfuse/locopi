@@ -194,6 +194,32 @@ test("drops Locopi empty response fallback from chat participant replay", () => 
   ]);
 });
 
+test("restores validated chat participant tool replay metadata", () => {
+  const messages = localMessagesFromChatContext(/** @type {import("vscode").ChatContext} */ (/** @type {unknown} */ ({ history: [
+    { prompt: "Read a file" },
+    {
+      response: [{ value: { value: "Done" } }],
+      result: {
+        metadata: {
+          locopiReplay: [
+            { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: { filePath: "test.js" } }] },
+            { role: "tool", toolCallId: "call-1", content: "contents" },
+            { role: "tool", toolCallId: 42, content: "invalid" }
+          ]
+        }
+      }
+    }
+  ] })), "Continue");
+
+  assert.deepEqual(messages, [
+    { role: "user", content: "Read a file" },
+    { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: { filePath: "test.js" } }] },
+    { role: "tool", toolCallId: "call-1", content: "contents" },
+    { role: "assistant", content: "Done" },
+    { role: "user", content: "Continue" }
+  ]);
+});
+
 test("keeps VS Code compaction summaries in language model replay", () => {
   const summary = "<conversation-summary>\nOld work was summarized.\n</conversation-summary>";
   const messages = [

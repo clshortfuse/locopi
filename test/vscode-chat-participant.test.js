@@ -165,7 +165,7 @@ test("chat participant executes selected VS Code tools and streams follow-up tex
     const markdown = [];
     /** @type {string[]} */
     const progress = [];
-    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+    const result = await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
       prompt: "Read test.js",
       command: undefined,
       references: [],
@@ -181,6 +181,55 @@ test("chat participant executes selected VS Code tools and streams follow-up tex
     assert.deepEqual(progress, ["Running read_file."]);
     assert.deepEqual(markdown, ["final answer"]);
     assert.equal(bodies.length, 2);
+    assert.deepEqual(result?.metadata?.locopiReplay, [
+      { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: { filePath: "test.js" } }] },
+      { role: "tool", toolCallId: "call-1", content: "file contents" }
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test("chat participant renders reasoning as thinking progress", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url.endsWith("/models")) {
+      return Response.json({ data: [{ id: "chat-model" }] });
+    }
+    return Response.json({ choices: [{ message: { reasoning_content: "considering", content: "answer" } }] });
+  });
+  class ChatResponseThinkingProgressPart {
+    /**
+     * @param {string} value
+     * @param {string | undefined} id
+     * @param {Record<string, unknown> | undefined} metadata
+     */
+    constructor(value, id, metadata) {
+      this.value = value;
+      this.id = id;
+      this.metadata = metadata;
+    }
+  }
+
+  try {
+    const vscode = { ...testVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "chat-model", endpointDiscovery: [LOCOPI_PROVIDERS.openaiCompatible] }), ChatResponseThinkingProgressPart };
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (vscode)));
+    /** @type {ChatResponseThinkingProgressPart[]} */
+    const pushed = [];
+    /** @type {string[]} */
+    const markdown = [];
+    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({ prompt: "Think", references: [], model: { vendor: "locopi", id: "chat-model" }, toolReferences: [] })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      /** @param {string | import("vscode").MarkdownString} value */
+      markdown(value) { markdown.push(String(value)); },
+      progress() {},
+      /** @param {ChatResponseThinkingProgressPart} part */
+      push(part) { pushed.push(part); }
+    })), cancellationToken());
+
+    assert.deepEqual(markdown, ["answer"]);
+    assert.deepEqual(pushed.map((part) => ({ value: part.value, metadata: part.metadata })), [
+      { value: "considering", metadata: undefined },
+      { value: "", metadata: { vscode_reasoning_done: true } }
+    ]);
   } finally {
     restore();
   }
