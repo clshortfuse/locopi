@@ -24,7 +24,8 @@ The current implementation targets:
 - **Stay local by default** — talk to OpenAI-compatible, LM Studio, Unsloth Studio, or Ollama endpoints configured by `locopi.baseUrl`.
 - **Discover local metadata** — list local models and layer provider metadata for context windows, vision, and tool-calling support when available.
 - **Bridge tool calls** — normalize VS Code tool schemas for local OpenAI-compatible strict validators and repair nullable tool arguments before replay.
-- **Track local status** — use the Locopi status bar entry, native Chat status dashboard, and status webview for provider/model/auth state.
+- **Manage local behavior in one dashboard** — inspect provider/model/auth state, endpoint capabilities, feature gates, context budgeting, utility routing, inline completion settings, and live instruction replacements.
+- **Repair host text without persistence** — rewrite VS Code source instructions and tool descriptions through regex maps with in-memory capture and previews.
 - **Diagnose safely** — inspect redacted local diagnostics when requests fail or streams look unexpected.
 - **Keep credentials private** — store optional local endpoint tokens in VS Code SecretStorage.
 
@@ -48,6 +49,10 @@ Endpoint behavior, model capabilities, context limits, image input, and tool-cal
 Locopi discovers models from the local endpoint. Use **Locopi: Select Model** only when you want to store a fallback model for `@locopi`.
 
 To use local inline completions, run **Locopi: Show Inline Completion Options** and enable them. The default inline model mode is `auto`, which prefers advertised code/autocomplete models and falls back to `locopi.model`.
+
+Run **Locopi: Show Status** to open the interactive dashboard. Changes made there are written to VS Code user settings. The replacement workbench captures only the latest source instructions and tool descriptions in extension-host memory; captured text is never written to settings, workspace storage, or SecretStorage.
+
+Locopi follows Cocopi's VS Code host behavior wherever local backend capabilities permit. See the [Cocopi parity matrix](./docs/cocopi-parity.md) for aligned features, intentional backend differences, and remaining shared-host gaps.
 
 ## Setup: LM Studio
 
@@ -113,7 +118,7 @@ Optional llama.cpp notes:
 | Command | Description |
 | --- | --- |
 | `Locopi: Manage` | Opens the compact Locopi management menu. |
-| `Locopi: Show Status` | Opens the Locopi status dashboard for provider, base URL, selected model, inline completion, and auth state. |
+| `Locopi: Show Status` | Opens the interactive dashboard for endpoint state, feature gates, utility routing, settings, and instruction/tool-description replacements. |
 | `Locopi: Select Provider` | Chooses between OpenAI-compatible, LM Studio, Unsloth Studio, and Ollama providers. |
 | `Locopi: Select Model` | Fetches local models and stores the selected fallback model. |
 | `Locopi: Manage LM Studio Models` | Loads/unloads native model instances, starts downloads, and checks download jobs. |
@@ -152,7 +157,11 @@ Optional llama.cpp notes:
 | `locopi.inlineCompletions.maxPrefixCharacters` | `6000` | Maximum characters before the cursor sent as inline completion context. |
 | `locopi.inlineCompletions.maxSuffixCharacters` | `2000` | Maximum characters after the cursor sent as inline completion context. |
 | `locopi.inlineCompletions.timeoutMs` | `10000` | Inline completion stream idle timeout; set `0` to disable the inline-specific timeout. |
-| `locopi.chatInstructions` | empty | System instructions prepended to Locopi requests. |
+| `locopi.chatInstructions` | empty | Custom instructions placed relative to rewritten source instructions. |
+| `locopi.chatInstructionsPlacement` | `append` | Appends custom instructions, replaces source instructions, or disables only the custom instructions. |
+| `locopi.chatRegexFlags` | `g` | Regex flags shared by instruction and tool-description replacement maps. |
+| `locopi.chatInstructionsRegexReplacements` | built-in map | Regex replacements applied to VS Code source instructions before custom instruction placement. An empty value disables a built-in rule with the same key. |
+| `locopi.chatToolDescriptionRegexReplacements` | built-in map | Regex replacements applied to VS Code tool descriptions before local schema conversion. An empty value disables a built-in rule with the same key. |
 
 ## Development
 

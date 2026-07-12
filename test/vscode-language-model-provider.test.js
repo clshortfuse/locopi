@@ -118,6 +118,7 @@ test("advertises agent mode and per-model configuration for tool-capable models"
     provider: "openai-compatible",
     model: "agent-model",
     baseUrl: "http://localhost:1234/v1",
+    inferenceProtocol: "auto",
     openaiEndpoint: "chat-completions",
     endpointDiscovery: ["openai-compatible"],
     authMode: "none",
@@ -125,6 +126,7 @@ test("advertises agent mode and per-model configuration for tool-capable models"
     maxOutputTokens: 0,
     maxInputTokens: 0,
     temperature: undefined,
+    reasoningMode: "auto",
     streamIdleTimeoutMs: 120_000,
     editProgressIntervalMs: 30_000,
     inlineCompletions: { enabled: false, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
@@ -132,14 +134,18 @@ test("advertises agent mode and per-model configuration for tool-capable models"
     imageInput: "auto",
     toolCalling: "auto",
     toolStrict: true,
+    lmstudioStatefulChat: true,
+    lmstudioMcpPlugins: [],
+    unslothServerTools: [],
+    unslothSessionId: "",
     useModelDefaultCompactionLimit: true,
     compactionFallbackStrategy: "ninety-percent",
     debugLevel: "off",
     chatInstructions: "",
-    chatInstructionsMode: "optional",
-    chatInstructionsRegexPattern: "",
-    chatInstructionsRegexReplacement: "",
-    chatInstructionsRegexFlags: "g"
+    chatInstructionsPlacement: "off",
+    chatRegexFlags: "g",
+    chatInstructionsRegexReplacements: {},
+    chatToolDescriptionRegexReplacements: {}
   });
 
   const information = languageModelInformationFromLocalModel({ id: "agent-model", name: "Agent Model", contextWindow: 32_768, toolCalling: true }, configuration);
@@ -179,6 +185,43 @@ test("applies persisted model configuration to local requests", async () => {
 
     assert.equal(requestBody?.temperature, 0.25);
     assert.equal(requestBody?.max_tokens, 80);
+  } finally {
+    restore();
+  }
+});
+
+test("rewrites VS Code tool descriptions before local requests", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return Response.json({ data: [{ id: "local-model", owned_by: "local" }] });
+    }
+    requestBody = JSON.parse(String(init?.body));
+    return Response.json({ choices: [{ message: { content: "done" } }] });
+  });
+
+  try {
+    const vscode = createVscodeApi({
+      baseUrl: "http://localhost:1234/v1",
+      model: "local-model",
+      chatToolDescriptionRegexReplacements: { "host-only summary": "local summary" }
+    });
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+    await provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model", name: "local-model", family: "local", version: "local-model", maxInputTokens: 1000, maxOutputTokens: 100, capabilities: {} }),
+      [/** @type {import("vscode").LanguageModelChatRequestMessage} */ (/** @type {unknown} */ ({ role: vscode.LanguageModelChatMessageRole.User, name: undefined, content: [new vscode.LanguageModelTextPart("use a tool")] }))],
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({
+        requestInitiator: "test",
+        tools: [{ name: "finish", description: "host-only summary", inputSchema: { type: "object", properties: {} } }],
+        toolMode: vscode.LanguageModelChatToolMode.Auto
+      }),
+      fakeProgress(),
+      cancellationToken()
+    );
+
+    const tools = /** @type {{ function?: { description?: string } }[]} */ (requestBody?.tools);
+    assert.equal(tools[0]?.function?.description, "local summary");
   } finally {
     restore();
   }

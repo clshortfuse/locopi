@@ -1,14 +1,16 @@
 import { access, readFile } from "node:fs/promises";
 
 import { LOCOPI_COMMANDS } from "../lib/vscode/commands.js";
-import { LOCOPI_CHAT_PARTICIPANT_MODEL_SOURCES, LOCOPI_PROVIDERS } from "../lib/vscode/configuration.js";
+import { DEFAULT_LOCOPI_CHAT_INSTRUCTIONS_REGEX_REPLACEMENTS, DEFAULT_LOCOPI_CHAT_TOOL_DESCRIPTION_REGEX_REPLACEMENTS, LOCOPI_CHAT_PARTICIPANT_MODEL_SOURCES, LOCOPI_PROVIDERS } from "../lib/vscode/configuration.js";
 import { LOCOPI_LANGUAGE_MODEL_VENDOR } from "../lib/vscode/language-model-provider.js";
 
 const PACKAGE_PATH = new URL("../package.json", import.meta.url);
 const REQUIRED_FILES = [
   "README.md",
+  "docs/cocopi-parity.md",
   "docs/lmstudio-setup-guide.md",
   "docs/unsloth-studio-setup-guide.md",
+  "data/vscode-instruction-overrides.json",
   "data/vscode-dts/package.json",
   "data/vscode-dts/vscode.d.ts",
   "data/vscode-dts/vscode.proposed.chatProvider-shim.d.ts",
@@ -28,6 +30,7 @@ const REQUIRED_FILES = [
   "types/extension.d.ts",
   "types/lib/vscode/commands.d.ts",
   "types/lib/vscode/inline-completions.d.ts",
+  "types/lib/vscode/instruction-replacements.d.ts",
   "types/lib/vscode/tool-progress.d.ts",
   "lib/local-api/client.js",
   "lib/vscode/activate.js",
@@ -36,6 +39,7 @@ const REQUIRED_FILES = [
   "lib/vscode/configuration.js",
   "lib/vscode/diagnostics.js",
   "lib/vscode/inline-completions.js",
+  "lib/vscode/instruction-replacements.js",
   "lib/vscode/language-model-provider.js",
   "lib/vscode/tool-progress.js"
 ];
@@ -110,10 +114,14 @@ function checkManifest(manifest) {
   assertConfigurationProperty(properties, "locopi.compactionFallbackStrategy", "string", "ninety-percent");
   assertConfigurationProperty(properties, "locopi.debugLevel", "string", "off");
   assertConfigurationProperty(properties, "locopi.chatInstructions", "string", "");
-  assertConfigurationProperty(properties, "locopi.chatInstructionsMode", "string", "optional");
-  assertConfigurationProperty(properties, "locopi.chatInstructionsRegexFlags", "string", "g");
-  assertConfigurationProperty(properties, "locopi.chatInstructionsRegexPattern", "string", "");
-  assertConfigurationProperty(properties, "locopi.chatInstructionsRegexReplacement", "string", "");
+  assertConfigurationProperty(properties, "locopi.chatInstructionsPlacement", "string", "append");
+  assertConfigurationProperty(properties, "locopi.chatRegexFlags", "string", "g");
+  assertConfigurationRecordProperty(properties, "locopi.chatInstructionsRegexReplacements", DEFAULT_LOCOPI_CHAT_INSTRUCTIONS_REGEX_REPLACEMENTS);
+  assertConfigurationRecordProperty(properties, "locopi.chatToolDescriptionRegexReplacements", DEFAULT_LOCOPI_CHAT_TOOL_DESCRIPTION_REGEX_REPLACEMENTS);
+  assertPropertyAbsent(properties, "locopi.chatInstructionsMode", "deprecated instruction mode setting");
+  assertPropertyAbsent(properties, "locopi.chatInstructionsRegexFlags", "deprecated instruction regex flags setting");
+  assertPropertyAbsent(properties, "locopi.chatInstructionsRegexPattern", "deprecated instruction regex pattern setting");
+  assertPropertyAbsent(properties, "locopi.chatInstructionsRegexReplacement", "deprecated instruction regex replacement setting");
 
   const commands = readArray(contributes.commands, "contributes.commands");
   for (const command of Object.values(LOCOPI_COMMANDS)) {
@@ -204,6 +212,18 @@ function assertConfigurationProperty(properties, key, expectedType, expectedDefa
   const property = readRecord(properties[key], key);
   assertEqual(property.type, expectedType, `${key} type`);
   assertEqual(property.default, expectedDefault, `${key} default`);
+}
+
+/**
+ * @param {Record<string, import("../data/Local.js").LocalJsonValue>} properties
+ * @param {string} key
+ * @param {Readonly<Record<string, string>>} expectedDefault
+ */
+function assertConfigurationRecordProperty(properties, key, expectedDefault) {
+  const property = readRecord(properties[key], key);
+  assertEqual(property.type, "object", `${key} type`);
+  assertEqual(JSON.stringify(property.default), JSON.stringify(expectedDefault), `${key} default`);
+  assertEqual(readRecord(property.additionalProperties, `${key} additionalProperties`).type, "string", `${key} additional property type`);
 }
 
 /**

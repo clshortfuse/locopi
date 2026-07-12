@@ -5,7 +5,7 @@ import { LOCOPI_COMMANDS, locopiStatusDashboardHtml, registerLocopiCommands } fr
 
 /** @typedef {{ text: string, command?: unknown, name?: string, tooltip?: unknown, show(): void, dispose(): void }} TestStatusItem */
 /** @typedef {{ title?: string, description?: string, detail?: string, command?: unknown, tooltip?: unknown, show(): void, dispose(): void }} TestChatStatusItem */
-/** @typedef {{ viewType: string, title: string, showOptions: unknown, panelOptions: unknown, webview: { html: string }, dispose(): void }} TestWebviewPanel */
+/** @typedef {{ viewType: string, title: string, showOptions: unknown, panelOptions: { enableScripts?: boolean }, webview: { html: string, receive(message: unknown): Promise<void> }, dispose(): void }} TestWebviewPanel */
 
 test("status dashboard renders local provider state", () => {
   const html = locopiStatusDashboardHtml(testRuntime());
@@ -19,7 +19,12 @@ test("status dashboard renders local provider state", () => {
   assert.match(html, /Model customization/u);
   assert.match(html, /Native thinking/u);
   assert.match(html, /Usage reporting/u);
-  assert.match(html, /command:locopi\.showInlineCompletionOptions/u);
+  assert.match(html, /Instruction replacements/u);
+  assert.match(html, /data-replacement-scope="toolDescriptions"/u);
+  assert.match(html, /acquireVsCodeApi/u);
+  const script = /<script>([\s\S]+)<\/script>/u.exec(html)?.[1];
+  assert.ok(script);
+  assert.doesNotThrow(() => new Function(script));
 });
 
 test("status dashboard explains LM Studio metadata and generation routing", () => {
@@ -65,8 +70,38 @@ test("status command opens dashboard webview", async () => {
 
     assert.equal(panels.length, 1);
     assert.equal(panels[0].viewType, "locopi.status");
+    assert.equal(panels[0].panelOptions.enableScripts, true);
     assert.match(panels[0].webview.html, /Locopi Status/u);
     assert.match(panels[0].webview.html, /1 model discovered/u);
+    assert.match(panels[0].webview.html, /Feature gates/u);
+  } finally {
+    restore();
+  }
+});
+
+test("status dashboard applies replacement settings from webview messages", async () => {
+  /** @type {TestWebviewPanel[]} */
+  const panels = [];
+  /** @type {{ section: string, key: string, value: unknown }[]} */
+  const updates = [];
+  const vscode = createCommandApiStub({ panels, updates });
+  const context = { subscriptions: [], secrets: { get: async () => {} } };
+  const restore = mockFetch(async () => Response.json({ data: [{ id: "local-model" }] }));
+
+  try {
+    registerLocopiCommands(context, /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)));
+    await vscode.commands.executeCommand(LOCOPI_COMMANDS.status);
+    await panels[0].webview.receive({
+      type: "updateInstructionReplacements",
+      scope: "instructions",
+      flags: "gu",
+      replacements: { Microsoft: "Local" }
+    });
+
+    assert.deepEqual(updates.slice(-2), [
+      { section: "locopi", key: "chatRegexFlags", value: "gu" },
+      { section: "locopi", key: "chatInstructionsRegexReplacements", value: { Microsoft: "Local" } }
+    ]);
   } finally {
     restore();
   }
@@ -106,10 +141,10 @@ function testRuntime() {
       compactionFallbackStrategy: "ninety-percent",
       debugLevel: "off",
       chatInstructions: "",
-      chatInstructionsMode: "optional",
-      chatInstructionsRegexPattern: "",
-      chatInstructionsRegexReplacement: "",
-      chatInstructionsRegexFlags: "g"
+      chatInstructionsPlacement: "off",
+      chatRegexFlags: "g",
+      chatInstructionsRegexReplacements: {},
+      chatToolDescriptionRegexReplacements: {}
     }
   };
 }
@@ -163,7 +198,7 @@ function mockFetch(handler) {
 }
 
 /**
- * @param {{ statusItems?: TestStatusItem[], chatStatusItems?: TestChatStatusItem[], panels?: TestWebviewPanel[] }} [options]
+ * @param {{ statusItems?: TestStatusItem[], chatStatusItems?: TestChatStatusItem[], panels?: TestWebviewPanel[], updates?: { section: string, key: string, value: unknown }[] }} [options]
  */
 function createCommandApiStub(options = {}) {
   const configuration = new Map();
@@ -172,6 +207,7 @@ function createCommandApiStub(options = {}) {
   const statusItems = options.statusItems ?? [];
   const chatStatusItems = options.chatStatusItems ?? [];
   const panels = options.panels ?? [];
+  const updates = options.updates ?? [];
   return {
     commands: {
       /**
@@ -191,21 +227,23 @@ function createCommandApiStub(options = {}) {
       }
     },
     workspace: {
-      getConfiguration() {
+      getConfiguration(section = "") {
         return {
           /**
            * @param {string} key
            * @param {unknown} fallback
            */
           get(key, fallback) {
-            return configuration.has(key) ? configuration.get(key) : fallback;
+            const qualifiedKey = `${section}.${key}`;
+            return configuration.has(qualifiedKey) ? configuration.get(qualifiedKey) : fallback;
           },
           /**
            * @param {string} key
            * @param {unknown} value
            */
           async update(key, value) {
-            configuration.set(key, value);
+            configuration.set(`${section}.${key}`, value);
+            updates.push({ section, key, value });
           }
         };
       },
@@ -228,10 +266,23 @@ function createCommandApiStub(options = {}) {
        * @param {string} viewType
        * @param {string} title
        * @param {unknown} showOptions
-       * @param {unknown} panelOptions
+       * @param {{ enableScripts?: boolean }} panelOptions
        */
       createWebviewPanel(viewType, title, showOptions, panelOptions) {
-        const panel = { viewType, title, showOptions, panelOptions, webview: { html: "" }, dispose() {} };
+        /** @type {((message: unknown) => void | Promise<void>) | undefined} */
+        let messageListener;
+        const webview = {
+          html: "",
+          onDidReceiveMessage(/** @type {(message: unknown) => void | Promise<void>} */ listener) {
+            messageListener = listener;
+            return { dispose() {} };
+          },
+          async postMessage() { return true; },
+          async receive(/** @type {unknown} */ message) {
+            await messageListener?.(message);
+          }
+        };
+        const panel = { viewType, title, showOptions, panelOptions, webview, onDidDispose() { return { dispose() {} }; }, dispose() {} };
         panels.push(panel);
         return panel;
       },

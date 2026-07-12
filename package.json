@@ -440,40 +440,49 @@
         },
         "locopi.chatInstructions": {
           "default": "",
-          "description": "Instructions to apply to Locopi requests. Combine with locopi.chatInstructionsMode.",
+          "description": "Custom instructions to place relative to VS Code's source chat instructions after regex replacements are applied.",
           "type": "string"
         },
-        "locopi.chatInstructionsMode": {
-          "default": "optional",
-          "description": "How to handle VS Code-provided source instructions and locopi.chatInstructions.",
+        "locopi.chatInstructionsPlacement": {
+          "default": "append",
+          "description": "How to place locopi.chatInstructions relative to the source chat instructions after regex replacements are applied.",
           "enum": [
-            "optional",
-            "replace",
             "append",
-            "regex"
+            "replace",
+            "off"
           ],
           "enumDescriptions": [
-            "Do not send VS Code-provided source instructions or configured instructions.",
-            "Replace source instructions entirely with locopi.chatInstructions.",
             "Append locopi.chatInstructions to the source instructions.",
-            "Apply locopi.chatInstructionsRegexPattern/Replacement to source instructions before sending."
+            "Use only locopi.chatInstructions.",
+            "Ignore locopi.chatInstructions and send only the source instructions."
           ],
           "type": "string"
         },
-        "locopi.chatInstructionsRegexFlags": {
+        "locopi.chatRegexFlags": {
           "default": "g",
-          "description": "Regex flags to use for locopi.chatInstructionsRegexPattern when mode is regex.",
+          "description": "Regex flags used for Locopi chat instruction and tool description replacement maps.",
           "type": "string"
         },
-        "locopi.chatInstructionsRegexPattern": {
-          "default": "",
-          "description": "When locopi.chatInstructionsMode is regex, the pattern to match in source instructions.",
-          "type": "string"
+        "locopi.chatInstructionsRegexReplacements": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "When you ARE done, first provide a brief text summary of what was accomplished, then call task_complete\\. Both the summary message and the tool call are required\\.": "When you are done, call task_complete with one concise completion summary in its summary field. That summary is shown to the user as the final response; do not emit a duplicate completion summary before calling the tool.",
+            "IMPORTANT: Before calling task_complete, you MUST provide a brief text summary of what was accomplished in your message\\. The task is not complete until both the summary and the task_complete call are present\\.": "IMPORTANT: When the task is done, call task_complete with a concise summary in its summary field. That summary is shown to the user as normal assistant text; do not emit the same completion summary separately before calling the tool."
+          },
+          "description": "Regex pattern-to-replacement entries applied to chat instruction text. User entries add new patterns or override default patterns by using the same key. An empty replacement removes matches for a custom pattern; set a default pattern to an empty string to disable that built-in replacement.",
+          "type": "object"
         },
-        "locopi.chatInstructionsRegexReplacement": {
-          "default": "",
-          "description": "When locopi.chatInstructionsMode is regex, the replacement text for matched source instructions.",
-          "type": "string"
+        "locopi.chatToolDescriptionRegexReplacements": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {
+            "Do not restate the summary in your message text — it is shown to the user directly\\.": "Put the concise user-visible completion summary in this tool's summary field. It is shown as normal assistant text, so do not emit the same summary separately before calling the tool."
+          },
+          "description": "Regex pattern-to-replacement entries applied to VS Code tool descriptions. User entries add new patterns or override default patterns by using the same key. An empty replacement removes matches for a custom pattern; set a default pattern to an empty string to disable that built-in replacement.",
+          "type": "object"
         }
       }
     },

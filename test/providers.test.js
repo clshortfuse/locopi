@@ -8,7 +8,7 @@ import { listOllamaModels, ollamaChatDelta, streamOllamaChat } from "../lib/loca
 import { inferenceProtocolOrder, listLocalModels, lmStudioRestDiscoveryBaseUrls, ollamaDiscoveryBaseUrls, openAICompatibleDiscoveryBaseUrls, streamLocalChatParts } from "../lib/local-api/client.js";
 import { listOpenAICompatibleModels, readLocalUsageSummary, readOpenAIChatCompletionDelta, readOpenAIChatCompletionReasoningDelta, readOpenAIResponseDelta, readOpenAIResponseReasoningDelta } from "../lib/local-api/openai-compatible.js";
 import { emptyLocalResponseText, hydrateLocalMessagesWithVscodeImageResources, languageModelInformationFromLocalModel, languageModelTokenLimits } from "../lib/vscode/language-model-provider.js";
-import { LOCOPI_CHAT_INSTRUCTIONS_MODES, LOCOPI_COMPACTION_FALLBACK_STRATEGIES, LOCOPI_DEBUG_LEVELS, LOCOPI_DISCOVERY_SOURCES, LOCOPI_INFERENCE_PROTOCOLS, LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, resolveChatInstructions } from "../lib/vscode/configuration.js";
+import { LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS, LOCOPI_COMPACTION_FALLBACK_STRATEGIES, LOCOPI_DEBUG_LEVELS, LOCOPI_DISCOVERY_SOURCES, LOCOPI_INFERENCE_PROTOCOLS, LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, resolveChatInstructions } from "../lib/vscode/configuration.js";
 
 const VSCODE_STUB = {
   LanguageModelChatMessageRole: {
@@ -492,7 +492,7 @@ test("repairs orphaned tool replay entries", () => {
   ]);
 });
 
-test("resolves Locopi instruction modes", () => {
+test("resolves Locopi instruction replacements and placement", () => {
   /** @type {import("../lib/vscode/configuration.js").LocopiConfiguration} */
   const baseConfiguration = {
     provider: LOCOPI_PROVIDERS.openaiCompatible,
@@ -522,15 +522,14 @@ test("resolves Locopi instruction modes", () => {
     compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.ninetyPercent,
     debugLevel: LOCOPI_DEBUG_LEVELS.off,
     chatInstructions: "Custom instructions.",
-    chatInstructionsMode: LOCOPI_CHAT_INSTRUCTIONS_MODES.optional,
-    chatInstructionsRegexPattern: "Microsoft preamble",
-    chatInstructionsRegexReplacement: "Local preamble",
-    chatInstructionsRegexFlags: "g"
+    chatInstructionsPlacement: LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS.off,
+    chatRegexFlags: "g",
+    chatInstructionsRegexReplacements: { "Microsoft preamble": "Local preamble" },
+    chatToolDescriptionRegexReplacements: {}
   };
-  assert.equal(resolveChatInstructions("Microsoft preamble", baseConfiguration), undefined);
-  assert.equal(resolveChatInstructions("Microsoft preamble", { ...baseConfiguration, chatInstructionsMode: LOCOPI_CHAT_INSTRUCTIONS_MODES.replace }), "Custom instructions.");
-  assert.equal(resolveChatInstructions("Microsoft preamble", { ...baseConfiguration, chatInstructionsMode: LOCOPI_CHAT_INSTRUCTIONS_MODES.append }), "Microsoft preamble\n\nCustom instructions.");
-  assert.equal(resolveChatInstructions("Microsoft preamble", { ...baseConfiguration, chatInstructionsMode: LOCOPI_CHAT_INSTRUCTIONS_MODES.regex }), "Local preamble");
+  assert.equal(resolveChatInstructions("Microsoft preamble", baseConfiguration), "Local preamble");
+  assert.equal(resolveChatInstructions("Microsoft preamble", { ...baseConfiguration, chatInstructionsPlacement: LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS.replace }), "Custom instructions.");
+  assert.equal(resolveChatInstructions("Microsoft preamble", { ...baseConfiguration, chatInstructionsPlacement: LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS.append }), "Local preamble\n\nCustom instructions.");
 });
 
 test("resolves model and fallback compaction token limits", () => {
@@ -563,10 +562,10 @@ test("resolves model and fallback compaction token limits", () => {
     compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.ninetyPercent,
     debugLevel: LOCOPI_DEBUG_LEVELS.off,
     chatInstructions: "",
-    chatInstructionsMode: LOCOPI_CHAT_INSTRUCTIONS_MODES.optional,
-    chatInstructionsRegexPattern: "",
-    chatInstructionsRegexReplacement: "",
-    chatInstructionsRegexFlags: "g"
+    chatInstructionsPlacement: LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS.off,
+    chatRegexFlags: "g",
+    chatInstructionsRegexReplacements: {},
+    chatToolDescriptionRegexReplacements: {}
   };
   assert.deepEqual(languageModelTokenLimits({ id: "ctx", name: "ctx", contextWindow: 32_000 }, configuration), {
     contextWindow: 32_000,
@@ -1803,10 +1802,10 @@ function testConfiguration(overrides = {}) {
     compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.ninetyPercent,
     debugLevel: LOCOPI_DEBUG_LEVELS.off,
     chatInstructions: "",
-    chatInstructionsMode: LOCOPI_CHAT_INSTRUCTIONS_MODES.optional,
-    chatInstructionsRegexPattern: "",
-    chatInstructionsRegexReplacement: "",
-    chatInstructionsRegexFlags: "g"
+    chatInstructionsPlacement: LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS.off,
+    chatRegexFlags: "g",
+    chatInstructionsRegexReplacements: {},
+    chatToolDescriptionRegexReplacements: {}
   };
   return { ...base, ...overrides };
 }
