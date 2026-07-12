@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300" viewBox="0 0 800 300" role="img" aria-labelledby="title desc">
+  <title id="title">Locopi local model promo mark</title>
+  <desc id="desc">Locopi wordmark with a clean tongue-out smiley for local model chat.</desc>
+  <rect x="16" y="16" width="768" height="268" rx="36" fill="#10232D" fill-opacity="0.5"/>
+  <rect x="24" y="24" width="752" height="252" rx="32" fill="#F8F8F6" fill-opacity="0.92"/>
+  <circle cx="162" cy="150" r="77.583" data-outer-radius="81.667" data-inner-radius="73.5" fill="#FFD45A" stroke="#10232D" stroke-width="8.167"/>
+  <g id="locopi-face-features" data-face-center="162 150" data-face-radius="77.583" data-face-inner-radius="73.5" data-face-outer-radius="81.667" data-grid-step="4.083">
+    <circle id="locopi-left-eye" data-center="133.417 129.583" cx="133.417" cy="129.583" r="8.167" fill="#10232D"/>
+    <path id="locopi-right-eye" data-center="190.583 129.583" d="M178.333 133.667C184.458 125.5 196.708 125.5 202.833 133.667" fill="none" stroke="#10232D" stroke-width="8.167" stroke-linecap="round"/>
+    <path id="locopi-mouth" data-center="162 180.625" data-bounds="113 158.167 211 203.083" d="M113 166.333C113 190.833 137.5 203.083 162 203.083C186.5 203.083 211 190.833 211 166.333C211 162.25 206.917 158.167 198.75 158.167H125.25C117.083 158.167 113 162.25 113 166.333Z" fill="#10232D"/>
+    <path id="locopi-tongue" data-center="162 186.75" data-bounds="141.583 162.25 182.417 211.25" data-grid-height="49" d="M141.583 170.417C141.583 166.333 145.667 162.25 149.75 162.25h24.5c4.083 0 8.167 4.083 8.167 8.167C182.417 194.917 174.25 211.25 162 211.25S141.583 194.917 141.583 170.417Z" fill="#FF5C8A"/>
+    <path id="locopi-tongue-highlight" data-center="162 178.583" data-length="20.417" data-grid-inset="6.125" data-grid-length="5" data-stroke-offset="2.042" d="M162 168.375V188.792" fill="none" stroke="#D93F72" stroke-width="4.083" stroke-linecap="round"/>
+  </g>
+  <g fill="#10232D">
+    <text x="268" y="132" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="72" font-weight="750" letter-spacing="-2">Locopi</text>
+    <text x="272" y="178" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="28" font-weight="500" fill="#10232D">Local models + Copilot</text>
+  </g>
+  <path d="M272 206h346" stroke="#10232D" stroke-width="5" stroke-linecap="round"/>
+</svg>

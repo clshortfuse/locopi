@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title desc">
+  <title id="title">Locopi status smiley silhouette</title>
+  <desc id="desc">Single-color tongue-out smiley for VS Code product icons.</desc>
+  <path id="locopi-face-outline" fill="#000000" fill-rule="evenodd" data-outer-radius="10" data-inner-radius="9" data-stroke-equivalent="1" d="M12 2a10 10 0 1 1 0 20A10 10 0 0 1 12 2Zm0 1a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/>
+  <g id="locopi-face-features" data-face-center="12 12" data-face-radius="9.5" data-face-inner-radius="9" data-face-outer-radius="10" data-grid-step="0.5">
+    <circle id="locopi-left-eye" data-center="8.5 9.5" cx="8.5" cy="9.5" r="1" fill="#000000"/>
+    <path id="locopi-right-eye" data-center="15.5 9.5" d="M14 10C14.75 9 16.25 9 17 10" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round"/>
+    <!-- original tongue cutout intersections: left=(10.3005760729,18.3355722260), right=(13.6994239271,18.3355722260); right mouth t=0.1911530939, right tongue t=0.4583934836 -->
+    <path id="locopi-mouth" data-center="12 15.75" data-bounds="6 13 18 18.5" data-tongue-cutout="9.5 13.5 14.5 19.5" data-tongue-cutout-intersections="10.3005760729 18.3355722260 13.6994239271 18.3355722260" fill="#000000" fill-rule="evenodd" d="M6 14C6 17 9 18.5 12 18.5C15 18.5 18 17 18 14C18 13.5 17.5 13 16.5 13H7.5C6.5 13 6 13.5 6 14ZM10.300576 18.335572C9.793338 17.456301 9.5 16.12482 9.5 14.5C9.5 14 10 13.5 10.5 13.5H13.5C14 13.5 14.5 14 14.5 14.5C14.5 16.12482 14.206662 17.456301 13.699424 18.335572C13.146919 18.445191 12.573459 18.5 12 18.5C11.426541 18.5 10.853081 18.445191 10.300576 18.335572Z"/>
+    <path id="locopi-tongue" data-center="12 16.5" data-bounds="9.75 13.75 14.25 19.25" data-grid-inset="0.25" data-crease-cutout="12 14.5 12 17 0.5" data-crease-grid-length="5" data-stroke-offset="0.25" d="M9.75 14.625C9.75 14.125 10.125 13.75 10.625 13.75H13.375C13.875 13.75 14.25 14.125 14.25 14.625C14.25 17.375 13.25 19.25 12 19.25S9.75 17.375 9.75 14.625ZM12 14.5C12.138071 14.5 12.25 14.611929 12.25 14.75V16.75C12.25 16.888071 12.138071 17 12 17S11.75 16.888071 11.75 16.75V14.75C11.75 14.611929 11.861929 14.5 12 14.5Z" fill="#000000" fill-rule="evenodd"/>
+  </g>
+</svg>

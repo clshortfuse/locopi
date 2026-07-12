@@ -1,0 +1,70 @@
+{
+  "models": {
+    "models": [
+      {
+        "name": "local-llamacpp-running-model.gguf",
+        "model": "local-llamacpp-running-model.gguf",
+        "type": "model",
+        "capabilities": [
+          "completion",
+          "multimodal"
+        ],
+        "details": {
+          "format": "gguf"
+        }
+      }
+    ],
+    "object": "list",
+    "data": [
+      {
+        "id": "local-llamacpp-running-model.gguf",
+        "object": "model",
+        "owned_by": "llamacpp",
+        "meta": {
+          "vocab_type": 2,
+          "n_vocab": 248320,
+          "n_ctx": 262144,
+          "n_ctx_train": 262144,
+          "n_embd": 2048
+        }
+      }
+    ]
+  },
+  "props": {
+    "default_generation_settings": {
+      "params": {
+        "chat_format": "Content-only",
+        "reasoning_format": "none",
+        "samplers": [
+          "penalties",
+          "dry",
+          "top_n_sigma",
+          "top_k",
+          "typ_p",
+          "top_p",
+          "min_p",
+          "xtc",
+          "temperature"
+        ]
+      },
+      "n_ctx": 262144
+    },
+    "total_slots": 1,
+    "model_alias": "local-llamacpp-running-model.gguf",
+    "modalities": {
+      "vision": true,
+      "audio": false
+    },
+    "chat_template_caps": {
+      "supports_object_arguments": true,
+      "supports_parallel_tool_calls": true,
+      "supports_preserve_reasoning": true,
+      "supports_string_content": true,
+      "supports_system_role": true,
+      "supports_tool_calls": true,
+      "supports_tools": true,
+      "supports_typed_content": false
+    },
+    "build_info": "b9354-9777256c3"
+  }
+}

@@ -1,0 +1,327 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { chatParticipantModelForRequest, createLocopiChatRequestHandler } from "../lib/vscode/chat-participant.js";
+import { LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, readLocopiConfiguration } from "../lib/vscode/configuration.js";
+
+/**
+ * @param {Record<string, unknown>} [values]
+ * @returns {import("../lib/vscode/configuration.js").ConfigurationApiLike}
+ */
+function configurationApi(values = {}) {
+  return {
+    workspace: {
+      getConfiguration() {
+        return {
+          /**
+           * @param {string} key
+           * @param {unknown} defaultValue
+           */
+          get(key, defaultValue) {
+            return Object.hasOwn(values, key) ? values[key] : defaultValue;
+          },
+          update() {
+            return Promise.resolve();
+          }
+        };
+      }
+    }
+  };
+}
+
+test("reads selected chat participant model source by default", () => {
+  const configuration = readLocopiConfiguration(configurationApi());
+  assert.equal(configuration.chatParticipantModelSource, "selected");
+  assert.equal(configuration.editProgressIntervalMs, 30_000);
+  assert.deepEqual(configuration.inlineCompletions, {
+    enabled: false,
+    model: "auto",
+    maxPrefixCharacters: 6000,
+    maxSuffixCharacters: 2000,
+    timeoutMs: 10_000
+  });
+});
+
+test("normalizes inline completion configuration", () => {
+  const configuration = readLocopiConfiguration(configurationApi({
+    editProgressIntervalMs: 0,
+    "inlineCompletions.enabled": true,
+    "inlineCompletions.model": "local-coder",
+    "inlineCompletions.maxPrefixCharacters": 100_000,
+    "inlineCompletions.maxSuffixCharacters": -1,
+    "inlineCompletions.timeoutMs": 0
+  }));
+
+  assert.equal(configuration.editProgressIntervalMs, undefined);
+  assert.deepEqual(configuration.inlineCompletions, {
+    enabled: true,
+    model: "local-coder",
+    maxPrefixCharacters: 50_000,
+    maxSuffixCharacters: 0,
+    timeoutMs: undefined
+  });
+});
+
+test("uses selected Locopi model for chat participant requests", () => {
+  const configuration = readLocopiConfiguration(configurationApi({
+    model: "configured-model",
+    chatParticipantModelSource: "selected"
+  }));
+
+  const selectedRequest = {
+    model: {
+      vendor: "locopi",
+      id: "selected-model"
+    }
+  };
+  assert.equal(chatParticipantModelForRequest(/** @type {import("vscode").ChatRequest} */ (selectedRequest), configuration), "selected-model");
+
+  const copilotRequest = {
+    model: {
+      vendor: "copilot",
+      id: "remote-model"
+    }
+  };
+  assert.equal(chatParticipantModelForRequest(/** @type {import("vscode").ChatRequest} */ (copilotRequest), configuration), "configured-model");
+});
+
+test("uses configured model for chat participant requests when requested", () => {
+  const configuration = readLocopiConfiguration(configurationApi({
+    model: "configured-model",
+    chatParticipantModelSource: "configured"
+  }));
+
+  const selectedRequest = {
+    model: {
+      vendor: "locopi",
+      id: "selected-model"
+    }
+  };
+  assert.equal(chatParticipantModelForRequest(/** @type {import("vscode").ChatRequest} */ (selectedRequest), configuration), "configured-model");
+});
+
+test("chat participant executes selected VS Code tools and streams follow-up text", async () => {
+  /** @type {unknown[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return Response.json({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/chat/completions");
+    const body = JSON.parse(String(init?.body));
+    bodies.push(body);
+    if (bodies.length === 1) {
+      assert.equal(body.tool_choice, "required");
+      assert.deepEqual(body.tools, [{
+        type: "function",
+        function: {
+          name: "read_file",
+          description: "Read a file",
+          parameters: { additionalProperties: false, properties: { filePath: { type: "string" } }, required: ["filePath"], type: "object" },
+          strict: true
+        }
+      }]);
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: "call-1", type: "function", function: { name: "read_file", arguments: "{\"filePath\":\"test.js\"}" } }] } }] });
+    }
+    assert.equal(body.tool_choice, "auto");
+    assert.deepEqual(body.messages.at(-2), { role: "assistant", content: "", tool_calls: [{ id: "call-1", type: "function", function: { name: "read_file", arguments: "{\"filePath\":\"test.js\"}" } }] });
+    assert.deepEqual(body.messages.at(-1), { role: "tool", tool_call_id: "call-1", content: "file contents" });
+    return Response.json({ choices: [{ message: { content: "final answer" } }] });
+  });
+
+  try {
+    /** @type {{ name: string, input: object, token: unknown }[]} */
+    const invocations = [];
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ ({
+      ...configurationApi({
+        provider: LOCOPI_PROVIDERS.openaiCompatible,
+        baseUrl: "http://localhost:1234/v1",
+        openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
+        endpointDiscovery: [LOCOPI_PROVIDERS.openaiCompatible],
+        model: "chat-model",
+        toolStrict: true
+      }),
+      lm: {
+        tools: [{ name: "read_file", description: "Read a file", inputSchema: { type: "object", properties: { filePath: { type: "string" } }, required: ["filePath"] } }],
+        /**
+         * @param {string} name
+         * @param {import("vscode").LanguageModelToolInvocationOptions<object>} options
+         */
+        async invokeTool(name, options) {
+          invocations.push({ name, input: options.input, token: options.toolInvocationToken });
+          return { content: [{ value: "file contents" }] };
+        }
+      },
+      LanguageModelTextPart: class {},
+      LanguageModelToolCallPart: class {},
+      LanguageModelChatMessageRole: { Assistant: 2, User: 1 },
+      LanguageModelChatToolMode: { Required: 1 },
+      EventEmitter: class { event = () => ({ dispose() {} }); fire() {} },
+      Uri: { parse: (/** @type {string} */ value) => ({ value }) },
+      chat: { createChatParticipant() { return { dispose() {} }; } }
+    })));
+
+    /** @type {string[]} */
+    const markdown = [];
+    /** @type {string[]} */
+    const progress = [];
+    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+      prompt: "Read test.js",
+      command: undefined,
+      references: [],
+      model: { vendor: "locopi", id: "chat-model", name: "Chat Model" },
+      toolReferences: [{ name: "read_file" }],
+      toolInvocationToken: "tool-token"
+    })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ ({
+      markdown(value) { markdown.push(String(value)); },
+      progress(value) { progress.push(value); }
+    }), cancellationToken());
+
+    assert.deepEqual(invocations, [{ name: "read_file", input: { filePath: "test.js" }, token: "tool-token" }]);
+    assert.deepEqual(progress, ["Running read_file."]);
+    assert.deepEqual(markdown, ["final answer"]);
+    assert.equal(bodies.length, 2);
+  } finally {
+    restore();
+  }
+});
+
+test("chat participant surfaces empty local responses", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return Response.json({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/chat/completions");
+    return Response.json({ choices: [{ message: { content: "" } }] });
+  });
+
+  try {
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (testVscodeApi({
+      provider: LOCOPI_PROVIDERS.openaiCompatible,
+      baseUrl: "http://localhost:1234/v1",
+      openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
+      endpointDiscovery: [LOCOPI_PROVIDERS.openaiCompatible],
+      model: "chat-model"
+    }))));
+
+    /** @type {string[]} */
+    const markdown = [];
+    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+      prompt: "Say something",
+      command: undefined,
+      references: [],
+      model: { vendor: "locopi", id: "chat-model", name: "Chat Model" },
+      toolReferences: [],
+      toolInvocationToken: "tool-token"
+    })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ ({
+      markdown(value) { markdown.push(String(value)); }
+    }), cancellationToken());
+
+    assert.deepEqual(markdown, ["The local model returned an empty response."]);
+  } finally {
+    restore();
+  }
+});
+
+test("chat participant surfaces empty local responses after tool results", async () => {
+  /** @type {unknown[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return Response.json({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/chat/completions");
+    const body = JSON.parse(String(init?.body));
+    bodies.push(body);
+    if (bodies.length === 1) {
+      return Response.json({ choices: [{ message: { tool_calls: [{ id: "call-1", type: "function", function: { name: "read_file", arguments: "{\"filePath\":\"test.js\"}" } }] } }] });
+    }
+    return Response.json({ choices: [{ message: { content: "" } }] });
+  });
+
+  try {
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (testVscodeApi({
+      provider: LOCOPI_PROVIDERS.openaiCompatible,
+      baseUrl: "http://localhost:1234/v1",
+      openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
+      endpointDiscovery: [LOCOPI_PROVIDERS.openaiCompatible],
+      model: "chat-model",
+      toolStrict: true
+    }, {
+      tools: [{ name: "read_file", description: "Read a file", inputSchema: { type: "object", properties: { filePath: { type: "string" } }, required: ["filePath"] } }],
+      async invokeTool() {
+        return { content: [{ value: "file contents" }] };
+      }
+    }))));
+
+    /** @type {string[]} */
+    const markdown = [];
+    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+      prompt: "Read test.js",
+      command: undefined,
+      references: [],
+      model: { vendor: "locopi", id: "chat-model", name: "Chat Model" },
+      toolReferences: [{ name: "read_file" }],
+      toolInvocationToken: "tool-token"
+    })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      /** @param {string} value */
+      markdown(value) { markdown.push(String(value)); },
+      progress() {}
+    })), cancellationToken());
+
+    assert.deepEqual(markdown, ["The local model returned an empty response after the last tool result.\n\nfile contents"]);
+  } finally {
+    restore();
+  }
+});
+
+/** @param {(url: string, init?: RequestInit) => Promise<Response>} handler */
+function mockFetch(handler) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = /** @type {typeof fetch} */ (async (input, init) => handler(String(input), init));
+  return () => {
+    globalThis.fetch = originalFetch;
+  };
+}
+
+function cancellationToken() {
+  return /** @type {import("vscode").CancellationToken} */ ({
+    isCancellationRequested: false,
+    onCancellationRequested() {
+      return { dispose() {} };
+    }
+  });
+}
+
+/**
+ * @param {Record<string, unknown>} configuration
+ * @param {{ tools?: unknown[], invokeTool?: VscodeLmApi["invokeTool"] }} [lm]
+ */
+function testVscodeApi(configuration, lm = {}) {
+  return {
+    ...configurationApi(configuration),
+    lm: {
+      tools: lm.tools ?? [],
+      /**
+       * @param {string} name
+       * @param {import("vscode").LanguageModelToolInvocationOptions<object>} options
+       * @param {import("vscode").CancellationToken} [token]
+       */
+      async invokeTool(name, options, token) {
+        if (lm.invokeTool) {
+          return lm.invokeTool(name, options, token);
+        }
+        return { content: [] };
+      }
+    },
+    LanguageModelTextPart: class {},
+    LanguageModelToolCallPart: class {},
+    LanguageModelChatMessageRole: { Assistant: 2, User: 1 },
+    LanguageModelChatToolMode: { Required: 1 },
+    EventEmitter: class { event = () => ({ dispose() {} }); fire() {} },
+    Uri: { parse: (/** @type {string} */ value) => ({ value }) },
+    chat: { createChatParticipant() { return { dispose() {} }; } }
+  };
+}
+
+/** @typedef {{ invokeTool: (name: string, options: import("vscode").LanguageModelToolInvocationOptions<object>, token?: import("vscode").CancellationToken) => Thenable<import("vscode").LanguageModelToolResult> | Promise<import("vscode").LanguageModelToolResult> }} VscodeLmApi */

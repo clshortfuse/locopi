@@ -1,0 +1,451 @@
+{
+  "name": "locopi",
+  "displayName": "Locopi",
+  "description": "VS Code extension that bridges VS Code Chat with local model servers.",
+  "version": "0.0.1",
+  "activationEvents": [
+    "onLanguageModelChat:locopi",
+    "onStartupFinished"
+  ],
+  "private": true,
+  "author": "Carlos Lopez Jr. <clshortfuse@gmail.com> (https://shortfuse.org/)",
+  "publisher": "shortfuse",
+  "license": "UNLICENSED",
+  "homepage": "https://github.com/clshortfuse/locopi",
+  "bugs": {
+    "url": "https://github.com/clshortfuse/locopi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/clshortfuse/locopi.git"
+  },
+  "keywords": [
+    "vscode",
+    "chat",
+    "local-models",
+    "ollama",
+    "lm-studio"
+  ],
+  "galleryBanner": {
+    "color": "#13242E",
+    "theme": "dark"
+  },
+  "icon": "media/icon.png",
+  "type": "module",
+  "main": "./extension.js",
+  "types": "./types/extension.d.ts",
+  "engines": {
+    "node": ">=22",
+    "vscode": "^1.125.0"
+  },
+  "enabledApiProposals": [
+    "chatStatusItem",
+    "chatProvider",
+    "languageModelThinkingPart"
+  ],
+  "exports": {
+    ".": {
+      "types": "./types/extension.d.ts",
+      "import": "./extension.js"
+    },
+    "./data/*.js": {
+      "types": "./types/data/*.d.ts",
+      "import": "./data/*.js"
+    },
+    "./lib/*.js": {
+      "types": "./types/lib/*.d.ts",
+      "import": "./lib/*.js"
+    },
+    "./lib/*/*.js": {
+      "types": "./types/lib/*/*.d.ts",
+      "import": "./lib/*/*.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "*": [
+        "types/*"
+      ]
+    }
+  },
+  "files": [
+    ".env.example",
+    "README.md",
+    "data",
+    "extension.js",
+    "lib",
+    "media",
+    "types"
+  ],
+  "contributes": {
+    "chatParticipants": [
+      {
+        "id": "locopi.chat",
+        "name": "locopi",
+        "fullName": "Locopi",
+        "description": "Ask local models through Locopi.",
+        "isSticky": true
+      }
+    ],
+    "commands": [
+      {
+        "command": "locopi.manage",
+        "title": "Locopi: Manage"
+      },
+      {
+        "command": "locopi.status",
+        "title": "Locopi: Show Status"
+      },
+      {
+        "command": "locopi.showDiagnostics",
+        "title": "Locopi: Show Diagnostics"
+      },
+      {
+        "command": "locopi.selectProvider",
+        "title": "Locopi: Select Provider"
+      },
+      {
+        "command": "locopi.selectModel",
+        "title": "Locopi: Select Model"
+      },
+      {
+        "command": "locopi.showInlineCompletionOptions",
+        "title": "Locopi: Show Inline Completion Options"
+      },
+      {
+        "command": "locopi.selectInlineCompletionModel",
+        "title": "Locopi: Select Inline Completion Model"
+      },
+      {
+        "command": "locopi.toggleInlineCompletions",
+        "title": "Locopi: Toggle Inline Completions"
+      },
+      {
+        "command": "locopi.setApiKey",
+        "title": "Locopi: Set API Key"
+      },
+      {
+        "command": "locopi.clearApiKey",
+        "title": "Locopi: Clear API Key"
+      },
+      {
+        "command": "locopi.refreshModels",
+        "title": "Locopi: Refresh Models"
+      }
+    ],
+    "iconFonts": [
+      {
+        "id": "locopi-font",
+        "src": [
+          {
+            "format": "woff",
+            "path": "media/locopi.woff"
+          }
+        ]
+      }
+    ],
+    "icons": {
+      "locopi-logo": {
+        "default": {
+          "fontCharacter": "\\ea01",
+          "fontPath": "media/locopi.woff"
+        },
+        "description": "Single-color Locopi tongue-out smiley silhouette."
+      }
+    },
+    "configuration": {
+      "title": "Locopi",
+      "properties": {
+        "locopi.provider": {
+          "default": "openai-compatible",
+          "description": "Local endpoint provider used by Locopi.",
+          "enum": [
+            "openai-compatible",
+            "lmstudio-rest",
+            "ollama"
+          ],
+          "enumDescriptions": [
+            "OpenAI-compatible endpoints such as LM Studio /v1 or Ollama OpenAI compatibility.",
+            "LM Studio native REST v1 endpoints under /api/v1.",
+            "Ollama native endpoints under /api."
+          ],
+          "type": "string"
+        },
+        "locopi.model": {
+          "default": "local-model",
+          "description": "Fallback local model id to request when no fetched model is selected.",
+          "type": "string"
+        },
+        "locopi.chatParticipantModelSource": {
+          "default": "selected",
+          "description": "Model source for @locopi chat participant requests.",
+          "enum": [
+            "selected",
+            "configured"
+          ],
+          "enumDescriptions": [
+            "Use VS Code's currently selected Locopi chat model for @locopi requests, falling back to locopi.model when the selected model is not from Locopi.",
+            "Always use the locopi.model setting for @locopi requests."
+          ],
+          "type": "string"
+        },
+        "locopi.baseUrl": {
+          "default": "http://localhost:1234/",
+          "description": "Single local server base URL. Locopi derives OpenAI-compatible, LM Studio REST, or Ollama protocol endpoints from this URL.",
+          "type": "string"
+        },
+        "locopi.openaiEndpoint": {
+          "default": "chat-completions",
+          "description": "OpenAI-compatible inference endpoint to use.",
+          "enum": [
+            "chat-completions",
+            "responses"
+          ],
+          "enumDescriptions": [
+            "POST /chat/completions. Best baseline compatibility across local servers.",
+            "POST /responses. Useful for LM Studio and local servers implementing Responses."
+          ],
+          "type": "string"
+        },
+        "locopi.endpointDiscovery": {
+          "default": [
+            "openai-compatible",
+            "lmstudio-rest",
+            "ollama"
+          ],
+          "description": "Endpoint families to probe for model and capability metadata. OpenAI-compatible /v1 is primary; native LM Studio and Ollama metadata are layered in when available.",
+          "items": {
+            "enum": [
+              "openai-compatible",
+              "lmstudio-rest",
+              "ollama"
+            ],
+            "enumDescriptions": [
+              "Probe OpenAI-compatible /models endpoints, including /v1 when needed.",
+              "Probe LM Studio native /api/v1/models metadata.",
+              "Probe Ollama native /api/tags metadata."
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "locopi.authMode": {
+          "default": "none",
+          "description": "Authentication mode for local endpoint requests.",
+          "enum": [
+            "none",
+            "apiKey"
+          ],
+          "enumDescriptions": [
+            "Do not send an Authorization header.",
+            "Send the API key stored by Locopi: Set API Key as a bearer token."
+          ],
+          "type": "string"
+        },
+        "locopi.autoLoadModels": {
+          "default": true,
+          "description": "Automatically load requested local models before chat when the selected provider supports model load APIs. Currently applies to LM Studio native REST metadata/load endpoints.",
+          "type": "boolean"
+        },
+        "locopi.maxOutputTokens": {
+          "default": 0,
+          "description": "Optional maximum generated tokens where supported by the selected provider. The default 0 uses Locopi's safe advertised output budget instead of leaving the local server uncapped.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.maxInputTokens": {
+          "default": 0,
+          "description": "Optional maximum input tokens Locopi advertises to VS Code for compaction. The default 0 uses the full resolved model or fallback limit; set a positive value only to override/cap it.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.temperature": {
+          "default": null,
+          "description": "Optional temperature override. Leave unset to use the local server default.",
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "locopi.streamIdleTimeoutMs": {
+          "default": 120000,
+          "description": "Milliseconds to wait for stream activity before timing out. Set to 0 to disable.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.editProgressIntervalMs": {
+          "default": 30000,
+          "description": "Milliseconds between progress updates while Locopi is streaming large edit tool arguments. Set to 0 to disable timed updates.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.inlineCompletions.enabled": {
+          "default": false,
+          "description": "Enable Locopi inline completions using the selected local endpoint.",
+          "type": "boolean"
+        },
+        "locopi.inlineCompletions.model": {
+          "default": "auto",
+          "description": "Local model id for Locopi inline completions. Use auto to prefer locally advertised code/autocomplete models and fall back to locopi.model.",
+          "type": "string"
+        },
+        "locopi.inlineCompletions.maxPrefixCharacters": {
+          "default": 6000,
+          "description": "Maximum number of characters before the cursor sent to the local inline completion model.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.inlineCompletions.maxSuffixCharacters": {
+          "default": 2000,
+          "description": "Maximum number of characters after the cursor sent to the local inline completion model.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.inlineCompletions.timeoutMs": {
+          "default": 10000,
+          "description": "Milliseconds to wait for inline completion stream activity. Set to 0 to disable the inline-specific idle timeout.",
+          "minimum": 0,
+          "type": "number"
+        },
+        "locopi.imageInput": {
+          "default": "auto",
+          "description": "Advertise image input support for Locopi models. Use on when local endpoint metadata does not report vision support.",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Use capability metadata from the local endpoint.",
+            "Force image input support on.",
+            "Force image input support off."
+          ],
+          "type": "string"
+        },
+        "locopi.toolCalling": {
+          "default": "auto",
+          "description": "Advertise tool-calling support for Locopi models. Use on when local endpoint metadata does not report tool support.",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Use capability metadata from the local endpoint.",
+            "Force tool-calling support on.",
+            "Force tool-calling support off."
+          ],
+          "type": "string"
+        },
+        "locopi.toolStrict": {
+          "default": true,
+          "description": "Normalize tool schemas for strict structured-output validation where supported by the local OpenAI-compatible endpoint.",
+          "type": "boolean"
+        },
+        "locopi.useModelDefaultCompactionLimit": {
+          "default": true,
+          "description": "Use local model context-window metadata as VS Code's compaction threshold when available.",
+          "type": "boolean"
+        },
+        "locopi.compactionFallbackStrategy": {
+          "default": "ninety-percent",
+          "description": "Compaction threshold to use when no model-provided context window is available, or when model-provided limits are disabled.",
+          "enum": [
+            "ninety-percent",
+            "full"
+          ],
+          "enumDescriptions": [
+            "Use 90% of the fallback input budget after reserving max output tokens.",
+            "Use the full fallback input budget, delaying VS Code compaction until near the local fallback limit."
+          ],
+          "type": "string"
+        },
+        "locopi.debugLevel": {
+          "default": "off",
+          "description": "Controls Locopi output-channel diagnostics for local requests.",
+          "enum": [
+            "off",
+            "metadata",
+            "events",
+            "payloads"
+          ],
+          "enumDescriptions": [
+            "Do not write request debug diagnostics.",
+            "Write request metadata, message counts, and instruction digests. Does not log prompt or output text.",
+            "Also write stream delta counts. Does not log prompt or output text.",
+            "Write full local request and stream payload JSON. This can include prompt and output text; API keys are still redacted."
+          ],
+          "type": "string"
+        },
+        "locopi.chatInstructions": {
+          "default": "",
+          "description": "Instructions to apply to Locopi requests. Combine with locopi.chatInstructionsMode.",
+          "type": "string"
+        },
+        "locopi.chatInstructionsMode": {
+          "default": "optional",
+          "description": "How to handle VS Code-provided source instructions and locopi.chatInstructions.",
+          "enum": [
+            "optional",
+            "replace",
+            "append",
+            "regex"
+          ],
+          "enumDescriptions": [
+            "Do not send VS Code-provided source instructions or configured instructions.",
+            "Replace source instructions entirely with locopi.chatInstructions.",
+            "Append locopi.chatInstructions to the source instructions.",
+            "Apply locopi.chatInstructionsRegexPattern/Replacement to source instructions before sending."
+          ],
+          "type": "string"
+        },
+        "locopi.chatInstructionsRegexFlags": {
+          "default": "g",
+          "description": "Regex flags to use for locopi.chatInstructionsRegexPattern when mode is regex.",
+          "type": "string"
+        },
+        "locopi.chatInstructionsRegexPattern": {
+          "default": "",
+          "description": "When locopi.chatInstructionsMode is regex, the pattern to match in source instructions.",
+          "type": "string"
+        },
+        "locopi.chatInstructionsRegexReplacement": {
+          "default": "",
+          "description": "When locopi.chatInstructionsMode is regex, the replacement text for matched source instructions.",
+          "type": "string"
+        }
+      }
+    },
+    "languageModelChatProviders": [
+      {
+        "vendor": "locopi",
+        "displayName": "Locopi",
+        "managementCommand": "locopi.manage"
+      }
+    ]
+  },
+  "scripts": {
+    "assets:render": "npm run assets:status-font && npx --yes @resvg/resvg-js-cli --fit-width 128 media/icon.svg media/icon.png && npx --yes @resvg/resvg-js-cli media/promo.svg media/promo.png",
+    "assets:status-font": "npx --yes svgtofont --sources media/status-icons --output out/status-font --fontName locopi && node -e \"fs.copyFileSync('out/status-font/locopi.woff', 'media/locopi.woff')\"",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=lib/**/*.js --test-coverage-lines=57 --test-coverage-branches=68 --test-coverage-functions=51 test/*.test.js",
+    "lint": "eslint .",
+    "package:check": "npm run types && node scripts/check-package.js && npm pack --dry-run",
+    "package:vsix": "npm run types && node scripts/check-package.js && node scripts/package-vsix.js",
+    "test": "node --test test/*.test.js",
+    "types": "node -e \"fs.rmSync('types', { recursive: true, force: true })\" && tsc -p tsconfig.types.json",
+    "validate": "npm run check && npm run lint && npm run package:check && npm run coverage"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.19.17",
+    "@types/vscode": "^1.116.0",
+    "eslint": "^10.2.1",
+    "eslint-plugin-jsdoc": "^62.9.0",
+    "eslint-plugin-unicorn": "^64.0.0",
+    "globals": "^17.5.0",
+    "typescript": "^6.0.3"
+  }
+}

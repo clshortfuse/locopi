@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title desc">
+  <title id="title">Locopi tongue-out smiley icon</title>
+  <desc id="desc">A winky tongue-out smiley representing craziness.</desc>
+  <circle cx="12" cy="12" r="9.5" data-outer-radius="10" data-inner-radius="9" fill="#FFD45A" stroke="#10232D" stroke-width="1"/>
+  <g id="locopi-face-features" data-face-center="12 12" data-face-radius="9.5" data-face-inner-radius="9" data-face-outer-radius="10" data-grid-step="0.5">
+    <circle id="locopi-left-eye" data-center="8.5 9.5" cx="8.5" cy="9.5" r="1" fill="#10232D"/>
+    <path id="locopi-right-eye" data-center="15.5 9.5" d="M14 10C14.75 9 16.25 9 17 10" fill="none" stroke="#10232D" stroke-width="1" stroke-linecap="round"/>
+    <path id="locopi-mouth" data-center="12 15.75" data-bounds="6 13 18 18.5" d="M6 14C6 17 9 18.5 12 18.5C15 18.5 18 17 18 14C18 13.5 17.5 13 16.5 13H7.5C6.5 13 6 13.5 6 14Z" fill="#10232D"/>
+    <path id="locopi-tongue" data-center="12 16.5" data-bounds="9.5 13.5 14.5 19.5" data-grid-height="6" d="M9.5 14.5C9.5 14 10 13.5 10.5 13.5h3c0.5 0 1 0.5 1 1C14.5 17.5 13.5 19.5 12 19.5S9.5 17.5 9.5 14.5Z" fill="#FF5C8A"/>
+    <path id="locopi-tongue-highlight" data-center="12 15.5" data-length="2.5" data-grid-inset="0.75" data-grid-length="5" data-stroke-offset="0.25" d="M12 14.25V16.75" fill="none" stroke="#D93F72" stroke-width="0.5" stroke-linecap="round"/>
+  </g>
+</svg>
