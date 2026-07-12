@@ -4,12 +4,15 @@ This guide connects [LM Studio](https://lmstudio.ai/) to Locopi using Locopi's a
 
 ## What Locopi supports for LM Studio
 
-Locopi can talk to LM Studio in two ways:
+Locopi treats LM Studio as one provider with three complementary inference protocols:
 
-| Locopi provider | LM Studio API used | Best for |
+| Inference protocol | LM Studio API used | Best for |
 | --- | --- | --- |
-| `openai-compatible` | `GET /v1/models`, `POST /v1/chat/completions`, or `POST /v1/responses` | Recommended default. Best compatibility with VS Code Chat and tool-calling. |
-| `lmstudio-rest` | `GET /api/v1/models`, `POST /api/v1/chat` | LM Studio native REST v1. Useful for LM Studio-native streaming events and model metadata. |
+| `responses` | `POST /v1/responses` | Modern OpenAI-compatible events and VS Code custom tools. |
+| `chat-completions` | `POST /v1/chat/completions` | Broad model/server compatibility and VS Code custom tools. |
+| `lmstudio-rest` | `POST /api/v1/chat` | Native stateful response IDs, MCP integrations, reasoning, images, progress, and detailed usage. Native chat cannot accept arbitrary VS Code custom tools. |
+
+With `locopi.inferenceProtocol: "auto"`, Locopi tries Responses, then Chat Completions, then native v1 when no VS Code custom tools are offered. Model discovery and lifecycle management layer `GET /api/v1/models` over the OpenAI-compatible catalog.
 
 Use the server root as `locopi.baseUrl`:
 
@@ -23,7 +26,7 @@ Do **not** use settings like `locopi.lmStudio.baseUrl` or `locopi.lmStudio.apiKe
 
 ## Prerequisites
 
-- VS Code compatible with Locopi's `^1.120.0` engine requirement.
+- VS Code compatible with Locopi's `^1.128.0` engine requirement.
 - Locopi installed from this repository's packaged VSIX or a development checkout.
 - LM Studio installed from the official [LM Studio download page](https://lmstudio.ai/download).
 - A downloaded local model in LM Studio.
@@ -99,15 +102,15 @@ The native `GET /api/v1/models` response includes a `models` array with fields s
 
 Open VS Code settings and search for `Locopi`, or edit `settings.json`.
 
-### Recommended: OpenAI-compatible provider
+### Recommended: first-class LM Studio provider
 
 Use this for normal VS Code Chat usage:
 
 ```json
 {
   "locopi.baseUrl": "http://localhost:1234",
-  "locopi.provider": "openai-compatible",
-  "locopi.openaiEndpoint": "chat-completions"
+  "locopi.provider": "lmstudio-rest",
+  "locopi.inferenceProtocol": "auto"
 }
 ```
 
@@ -117,20 +120,20 @@ Why use the server root instead of `http://localhost:1234/v1`?
 - Locopi can also probe `http://localhost:1234/api/v1/models` for LM Studio-native metadata.
 - Keeping the root URL avoids breaking native metadata discovery.
 
-`locopi.openaiEndpoint` can be set to `responses` if you want Locopi to prefer LM Studio's documented `POST /v1/responses` endpoint. The default `chat-completions` path is the baseline compatibility path.
+To require one route, set `locopi.inferenceProtocol` to `responses`, `chat-completions`, or `lmstudio-rest`. Automatic routing is recommended because it preserves VS Code custom-tool compatibility while retaining native fallback.
 
-### Optional: LM Studio native REST v1 provider
+### Native state and MCP integrations
 
-Use this only if you specifically want Locopi to send chat requests to LM Studio's native `POST /api/v1/chat` endpoint:
+Native chat preserves LM Studio response IDs across `@locopi` turns by default. Disable persistence with `locopi.lmstudio.statefulChat: false`. To offer MCP integrations already installed and trusted in LM Studio:
 
 ```json
 {
-  "locopi.baseUrl": "http://localhost:1234",
-  "locopi.provider": "lmstudio-rest"
+  "locopi.inferenceProtocol": "lmstudio-rest",
+  "locopi.lmstudio.mcpPlugins": ["mcp/playwright"]
 }
 ```
 
-For VS Code tool-calling workflows, prefer `openai-compatible`. LM Studio's official endpoint comparison notes that native `/api/v1/chat` does not support custom tools in the same way the OpenAI-compatible endpoints do.
+Locopi forwards these IDs as native integrations but does not install, configure, or authorize them. Native streams expose model-load and prompt-processing progress, reasoning and message deltas, MCP execution progress/failures, token statistics, and continuation response IDs. Images are sent as native data-URL input items.
 
 ## 5. Select a model in Locopi
 
@@ -149,7 +152,7 @@ You can also set the fallback model manually:
 
 Use the exact model ID returned by LM Studio. For native REST v1 metadata this is the model's `key`; for OpenAI-compatible metadata it is the model `id` returned from `/v1/models`.
 
-> Locopi checks LM Studio native metadata when available. If LM Studio reports the selected model as downloaded but not loaded, Locopi fails fast with an actionable message instead of waiting for a long stream timeout. Load the selected model in LM Studio, or choose a loaded model.
+> Locopi checks LM Studio native metadata when available. For OpenAI-compatible inference it auto-loads an unloaded selected model by default through `POST /api/v1/models/load`; disable this with `locopi.autoLoadModels: false`. Native chat can report its own just-in-time model-load progress.
 
 ## 6. Configure authentication, if enabled in LM Studio
 
@@ -197,8 +200,9 @@ By default, `@locopi` uses the selected Locopi chat model and falls back to `loc
 | --- | --- |
 | **Locopi: Manage** | Opens the Locopi management menu. |
 | **Locopi: Show Status** | Shows provider, base URL, selected model, and auth status. |
-| **Locopi: Select Provider** | Switches between `openai-compatible`, `lmstudio-rest`, and `ollama`. |
+| **Locopi: Select Provider** | Switches between OpenAI-compatible, LM Studio, Unsloth Studio, and Ollama. |
 | **Locopi: Select Model** | Fetches local models and stores the selected fallback model. |
+| **Locopi: Manage LM Studio Models** | Loads/unloads model instances, starts model downloads, and checks download status. |
 | **Locopi: Set API Key** | Stores an API token in VS Code SecretStorage and enables API-key auth mode. |
 | **Locopi: Clear API Key** | Removes the stored API token. |
 | **Locopi: Refresh Models** | Refreshes Locopi models in VS Code. |
@@ -240,7 +244,8 @@ curl http://localhost:1234/api/v1/models
 
 ### Tool calls do not work as expected
 
-- Prefer `locopi.provider: "openai-compatible"`.
+- Keep `locopi.inferenceProtocol` at `auto`, or require `responses`/`chat-completions` when using VS Code custom tools.
+- Use native `lmstudio-rest` only for LM Studio-managed MCP integrations rather than arbitrary VS Code custom tools.
 - Use a model trained for tool/function calling.
 - Keep `locopi.toolCalling` at `auto`, or set it to `on` only when you know the model/server supports tools but metadata is missing.
 

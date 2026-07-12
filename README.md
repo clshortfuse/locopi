@@ -1,5 +1,3 @@
-![Locopi — local model chat for VS Code](./media/promo.png)
-
 # Locopi
 
 Bring local model servers into VS Code Chat.
@@ -15,6 +13,7 @@ The current implementation targets:
 
 - LM Studio server-root discovery at `http://localhost:1234/`, including OpenAI-compatible `/v1` endpoints.
 - LM Studio native REST v1 endpoints at `http://localhost:1234/api/v1`.
+- Unsloth Studio authenticated OpenAI-compatible endpoints at `http://localhost:8888/v1`.
 - llama.cpp server OpenAI-compatible endpoints, including capability metadata from `/models` or `/v1/models` when available.
 - Ollama native endpoints at `http://localhost:11434`.
 
@@ -22,7 +21,7 @@ The current implementation targets:
 
 - **Use Locopi from VS Code Chat** — pick a Locopi model in the Chat model selector or mention `@locopi` directly.
 - **Complete code locally** — enable optional Locopi inline completions backed by the same local endpoint.
-- **Stay local by default** — talk to OpenAI-compatible, LM Studio REST, or Ollama endpoints configured by `locopi.baseUrl`.
+- **Stay local by default** — talk to OpenAI-compatible, LM Studio, Unsloth Studio, or Ollama endpoints configured by `locopi.baseUrl`.
 - **Discover local metadata** — list local models and layer provider metadata for context windows, vision, and tool-calling support when available.
 - **Bridge tool calls** — normalize VS Code tool schemas for local OpenAI-compatible strict validators and repair nullable tool arguments before replay.
 - **Track local status** — use the Locopi status bar entry, native Chat status dashboard, and status webview for provider/model/auth state.
@@ -31,7 +30,7 @@ The current implementation targets:
 
 ## Requirements
 
-- VS Code `^1.125.0` with the chat model provider and native Chat status proposal support used by this extension.
+- VS Code `^1.128.0` with the chat model provider and native Chat status proposal support used by this extension.
 - A running local model server such as LM Studio, llama.cpp, or Ollama.
 - Node.js `>=22` only if you build, test, or package Locopi from source.
 
@@ -52,7 +51,7 @@ To use local inline completions, run **Locopi: Show Inline Completion Options** 
 
 ## Setup: LM Studio
 
-Locopi's defaults are already aimed at LM Studio's local server: `http://localhost:1234`, `openai-compatible`, and chat completions. You usually do not need to edit `settings.json`.
+Locopi's defaults are already aimed at LM Studio's local server. Select **LM Studio** for native model management plus capability-aware inference routing.
 
 1. Install [LM Studio](https://lmstudio.ai/) and download a local model.
 2. Start the local API server:
@@ -66,9 +65,24 @@ Optional LM Studio notes:
 
 - Run **Locopi: Refresh Models** only if the model picker needs a refresh after starting LM Studio or downloading a model.
 - Run **Locopi: Select Model** only to store a fallback model for `@locopi` when no Locopi model is selected in VS Code Chat.
-- Use **Locopi: Select Provider** → **LM Studio REST** only when you specifically want LM Studio native REST v1 chat at `/api/v1/chat`; keep **OpenAI-compatible** for the broadest chat and tool-calling compatibility.
+- Automatic LM Studio inference prefers `/v1/responses`, falls back to `/v1/chat/completions`, and can use native `/api/v1/chat` when no VS Code custom tools are offered.
+- Select `lmstudio-rest` as `locopi.inferenceProtocol` to require native chat. Native chat supports LM Studio MCP integrations, stateful response IDs, images, reasoning, and rich load/prompt progress, but cannot accept arbitrary VS Code custom tool definitions.
+- Configure installed LM Studio MCP plugin IDs with `locopi.lmstudio.mcpPlugins`. Locopi does not provision or authorize those integrations.
 - If LM Studio **Require Authentication** is enabled, run **Locopi: Set API Key** and paste the LM Studio token. Locopi stores it in VS Code SecretStorage and sends it as a bearer token.
 - See [`docs/lmstudio-setup-guide.md`](./docs/lmstudio-setup-guide.md) for the detailed LM Studio guide.
+
+## Setup: Unsloth Studio
+
+1. Start Unsloth Studio, normally with `unsloth studio -p 8888`, and load a model.
+2. In **Settings → API**, create an `sk-unsloth-…` API key.
+3. Run **Locopi: Select Provider** → **Unsloth Studio**.
+4. Run **Locopi: Set API Key** and store the generated key in VS Code SecretStorage.
+
+Locopi uses Unsloth's `/v1/responses` endpoint first and falls back to `/v1/chat/completions`. Responses generally requires a GGUF-backed `llama-server`; Chat Completions remains the compatibility fallback. Client-side VS Code tools, vision, reasoning, structured tool calls, and usage are handled through Locopi's shared OpenAI-compatible pipeline.
+
+Unsloth's Python, Bash, and web-search tools run **on the Unsloth host**. Locopi leaves them disabled by default. Enabling `locopi.unsloth.serverTools` permits model-directed server-side actions; only enable trusted tools against a trusted endpoint. For pure VS Code-managed agent tools, leave this setting empty or start Unsloth with `--disable-tools`.
+
+See [`docs/unsloth-studio-setup-guide.md`](./docs/unsloth-studio-setup-guide.md) for detailed setup, reasoning, fallback, and server-tool security guidance.
 
 ## Setup: llama.cpp
 
@@ -100,8 +114,9 @@ Optional llama.cpp notes:
 | --- | --- |
 | `Locopi: Manage` | Opens the compact Locopi management menu. |
 | `Locopi: Show Status` | Opens the Locopi status dashboard for provider, base URL, selected model, inline completion, and auth state. |
-| `Locopi: Select Provider` | Chooses between OpenAI-compatible, LM Studio REST, and Ollama providers. |
+| `Locopi: Select Provider` | Chooses between OpenAI-compatible, LM Studio, Unsloth Studio, and Ollama providers. |
 | `Locopi: Select Model` | Fetches local models and stores the selected fallback model. |
+| `Locopi: Manage LM Studio Models` | Loads/unloads native model instances, starts downloads, and checks download jobs. |
 | `Locopi: Show Inline Completion Options` | Opens inline completion toggle/model/settings actions. |
 | `Locopi: Select Inline Completion Model` | Stores the model used for Locopi inline completions, or `auto`. |
 | `Locopi: Toggle Inline Completions` | Enables or disables Locopi inline completions. |
@@ -116,10 +131,15 @@ Optional llama.cpp notes:
 | `locopi.provider` | `openai-compatible` | Local endpoint provider. |
 | `locopi.model` | `local-model` | Fallback model id. |
 | `locopi.chatParticipantModelSource` | `selected` | Whether `@locopi` uses VS Code's selected Locopi model or the configured fallback. |
-| `locopi.baseUrl` | `http://localhost:1234/` | Single local server base URL. Locopi derives OpenAI-compatible, LM Studio REST, or Ollama protocol endpoints from this URL. |
+| `locopi.baseUrl` | empty | Local server override. Empty uses port 1234 for OpenAI-compatible/LM Studio and `http://localhost:8888/v1` for Unsloth Studio. |
+| `locopi.inferenceProtocol` | `auto` | Selects automatic routing, Responses, Chat Completions, or LM Studio native v1. |
 | `locopi.openaiEndpoint` | `chat-completions` | OpenAI-compatible inference endpoint. |
 | `locopi.authMode` | `none` | Set to `apiKey` to send the SecretStorage token as a bearer token. |
 | `locopi.autoLoadModels` | `true` | Automatically load requested local models before chat when supported, currently via LM Studio native REST load endpoints. |
+| `locopi.reasoningMode` | `auto` | Keeps provider defaults or explicitly enables/disables supported reasoning. |
+| `locopi.lmstudio.statefulChat` | `true` | Preserves native LM Studio response IDs across `@locopi` turns. |
+| `locopi.lmstudio.mcpPlugins` | `[]` | Installed LM Studio MCP plugin IDs offered to native chat. |
+| `locopi.unsloth.serverTools` | `[]` | Explicit opt-in to Unsloth-hosted Python, Bash, or web-search tools. |
 | `locopi.maxOutputTokens` | `0` | Optional generated-token override where supported. `0` uses Locopi's safe advertised output budget instead of leaving the local server uncapped. |
 | `locopi.maxInputTokens` | `0` | Optional input-token cap Locopi advertises to VS Code for compaction. Set this lower for local servers that become slow near their full context window. |
 | `locopi.useModelDefaultCompactionLimit` | `true` | Use local model context-window metadata when available. Set to `false` to use Locopi's fallback context budget instead. |

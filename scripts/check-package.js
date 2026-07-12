@@ -83,12 +83,14 @@ function checkManifest(manifest) {
   assertConfigurationProperty(properties, "locopi.provider", "string", LOCOPI_PROVIDERS.openaiCompatible);
   assertConfigurationProperty(properties, "locopi.model", "string", "local-model");
   assertConfigurationProperty(properties, "locopi.chatParticipantModelSource", "string", LOCOPI_CHAT_PARTICIPANT_MODEL_SOURCES.selected);
-  assertConfigurationProperty(properties, "locopi.baseUrl", "string", "http://localhost:1234/");
+  assertConfigurationProperty(properties, "locopi.baseUrl", "string", "");
+  assertConfigurationProperty(properties, "locopi.inferenceProtocol", "string", "auto");
   assertConfigurationProperty(properties, "locopi.openaiEndpoint", "string", "chat-completions");
   assertConfigurationProperty(properties, "locopi.authMode", "string", "none");
   assertConfigurationProperty(properties, "locopi.autoLoadModels", "boolean", true);
   assertConfigurationProperty(properties, "locopi.maxOutputTokens", "number", 0);
   assertConfigurationProperty(properties, "locopi.maxInputTokens", "number", 0);
+  assertConfigurationProperty(properties, "locopi.reasoningMode", "string", "auto");
   assertConfigurationProperty(properties, "locopi.streamIdleTimeoutMs", "number", 120_000);
   assertConfigurationProperty(properties, "locopi.editProgressIntervalMs", "number", 30_000);
   assertConfigurationProperty(properties, "locopi.inlineCompletions.enabled", "boolean", false);
@@ -99,6 +101,8 @@ function checkManifest(manifest) {
   assertConfigurationProperty(properties, "locopi.imageInput", "string", "auto");
   assertConfigurationProperty(properties, "locopi.toolCalling", "string", "auto");
   assertConfigurationProperty(properties, "locopi.toolStrict", "boolean", true);
+  assertConfigurationProperty(properties, "locopi.lmstudio.statefulChat", "boolean", true);
+  assertConfigurationProperty(properties, "locopi.unsloth.sessionId", "string", "");
   assertConfigurationProperty(properties, "locopi.useModelDefaultCompactionLimit", "boolean", true);
   assertConfigurationProperty(properties, "locopi.compactionFallbackStrategy", "string", "ninety-percent");
   assertConfigurationProperty(properties, "locopi.debugLevel", "string", "off");

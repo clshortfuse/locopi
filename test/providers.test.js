@@ -3,12 +3,12 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { EMPTY_LOCAL_RESPONSE_AFTER_TOOL_TEXT, localMessageImages, localMessagesFromChatContext, localMessagesFromVscodeLanguageModelMessages, messagesToTranscript, repairLocalToolReplay, sourceInstructionsFromVscodeLanguageModelMessages, splitSystemMessages } from "../lib/local-api/chat-messages.js";
-import { lmStudioRestEventDelta } from "../lib/local-api/lmstudio-rest.js";
+import { downloadLmStudioRestModel, getLmStudioRestModelDownloadStatus, listLmStudioRestModels, lmStudioRestEventDelta, loadLmStudioRestModel, streamLmStudioRestChatParts, unloadLmStudioRestModel } from "../lib/local-api/lmstudio-rest.js";
 import { listOllamaModels, ollamaChatDelta, streamOllamaChat } from "../lib/local-api/ollama.js";
-import { listLocalModels, lmStudioRestDiscoveryBaseUrls, ollamaDiscoveryBaseUrls, openAICompatibleDiscoveryBaseUrls, streamLocalChatParts } from "../lib/local-api/client.js";
+import { inferenceProtocolOrder, listLocalModels, lmStudioRestDiscoveryBaseUrls, ollamaDiscoveryBaseUrls, openAICompatibleDiscoveryBaseUrls, streamLocalChatParts } from "../lib/local-api/client.js";
 import { listOpenAICompatibleModels, readLocalUsageSummary, readOpenAIChatCompletionDelta, readOpenAIChatCompletionReasoningDelta, readOpenAIResponseDelta, readOpenAIResponseReasoningDelta } from "../lib/local-api/openai-compatible.js";
 import { emptyLocalResponseText, hydrateLocalMessagesWithVscodeImageResources, languageModelInformationFromLocalModel, languageModelTokenLimits } from "../lib/vscode/language-model-provider.js";
-import { LOCOPI_CHAT_INSTRUCTIONS_MODES, LOCOPI_COMPACTION_FALLBACK_STRATEGIES, LOCOPI_DEBUG_LEVELS, LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, resolveChatInstructions } from "../lib/vscode/configuration.js";
+import { LOCOPI_CHAT_INSTRUCTIONS_MODES, LOCOPI_COMPACTION_FALLBACK_STRATEGIES, LOCOPI_DEBUG_LEVELS, LOCOPI_DISCOVERY_SOURCES, LOCOPI_INFERENCE_PROTOCOLS, LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, resolveChatInstructions } from "../lib/vscode/configuration.js";
 
 const VSCODE_STUB = {
   LanguageModelChatMessageRole: {
@@ -65,6 +65,187 @@ test("extracts OpenAI Responses reasoning deltas", () => {
 test("extracts LM Studio REST message deltas", () => {
   assert.equal(lmStudioRestEventDelta({ type: "message.delta", content: "hello" }), "hello");
   assert.equal(lmStudioRestEventDelta({ type: "chat.start" }), "");
+});
+
+test("streams rich LM Studio native chat events and continuation state", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const events = [
+    { type: "model_load.start" },
+    { type: "model_load.progress", progress: 0.5 },
+    { type: "reasoning.delta", content: "Think" },
+    { type: "message.delta", content: "Answer" },
+    {
+      type: "chat.end",
+      result: {
+        response_id: "response-2",
+        output: [{ type: "reasoning", content: "Think" }, { type: "message", content: "Answer" }],
+        stats: { input_tokens: 12, total_output_tokens: 5, reasoning_output_tokens: 2 }
+      }
+    }
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+  const restore = mockFetch(async (url, init) => {
+    assert.equal(url, "http://localhost:1234/api/v1/chat");
+    requestBody = JSON.parse(String(init?.body));
+    return sseResponse(events);
+  });
+  try {
+    const parts = [];
+    for await (const part of streamLmStudioRestChatParts({
+      baseUrl: "http://localhost:1234/api/v1",
+      model: "local-chat-model",
+      messages: [
+        { role: "system", content: "Be precise." },
+        { role: "assistant", content: "Old response" },
+        { role: "user", content: [{ type: "text", text: "New prompt" }, { type: "image", mimeType: "image/png", data: "aW1hZ2U=" }] }
+      ],
+      maxOutputTokens: 256,
+      temperature: 0.2,
+      reasoningMode: "on",
+      previousResponseId: "response-1",
+      integrations: ["mcp/playwright"]
+    })) {
+      parts.push(part);
+    }
+
+    assert.deepEqual(requestBody, {
+      model: "local-chat-model",
+      input: [
+        { type: "message", content: "New prompt" },
+        { type: "image", data_url: "data:image/png;base64,aW1hZ2U=" }
+      ],
+      stream: true,
+      store: true,
+      system_prompt: "Be precise.",
+      max_output_tokens: 256,
+      temperature: 0.2,
+      reasoning: "on",
+      previous_response_id: "response-1",
+      integrations: ["mcp/playwright"]
+    });
+    assert.deepEqual(parts, [
+      { type: "progress", message: "Loading LM Studio model…" },
+      { type: "progress", message: "Loading LM Studio model… 50%" },
+      { type: "reasoning", text: "Think" },
+      { type: "text", text: "Answer" },
+      {
+        type: "usage",
+        usage: {
+          inputTokens: 12,
+          outputTokens: 5,
+          reasoningTokens: 2,
+          totalTokens: 17,
+          cachedTokens: undefined,
+          cacheStatus: "unknown",
+          cacheHitRatio: undefined,
+          usageKeys: ["input_tokens", "total_output_tokens", "reasoning_output_tokens"],
+          cacheFields: []
+        }
+      },
+      { type: "metadata", responseId: "response-2" }
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test("supports LM Studio native model listing and lifecycle endpoints", async () => {
+  /** @type {{ url: string, body?: unknown }[]} */
+  const requests = [];
+  const restore = mockFetch(async (url, init) => {
+    requests.push({ url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    if (url.endsWith("/models")) {
+      return jsonResponse({ models: [
+        {
+          type: "llm",
+          key: "repo/model",
+          display_name: "Model",
+          architecture: "local-family",
+          params_string: "7B",
+          quantization: { name: "Q4_K_M" },
+          max_context_length: 65_536,
+          capabilities: { vision: true, trained_for_tool_use: true },
+          loaded_instances: [{ id: "instance-1", config: { context_length: 32_768 } }]
+        },
+        { type: "embedding", key: "embed-model" }
+      ] });
+    }
+    if (url.includes("/download/status/")) {
+      return jsonResponse({ status: "completed" });
+    }
+    return jsonResponse({ ok: true, job_id: "job-1" });
+  });
+  try {
+    assert.deepEqual(await listLmStudioRestModels({ baseUrl: "http://localhost:1234/api/v1" }), [{
+      id: "repo/model",
+      name: "Model",
+      kind: "llm",
+      family: "local-family",
+      detail: "7B · Q4_K_M",
+      contextWindow: 32_768,
+      vision: true,
+      toolCalling: true,
+      loaded: true,
+      instanceId: "instance-1"
+    }]);
+    await loadLmStudioRestModel({ baseUrl: "http://localhost:1234/api/v1", model: "repo/model", contextLength: 32_768, flashAttention: true, echoLoadConfig: true });
+    await unloadLmStudioRestModel({ baseUrl: "http://localhost:1234/api/v1", instanceId: "instance-1" });
+    await downloadLmStudioRestModel({ baseUrl: "http://localhost:1234/api/v1", model: "repo/model", quantization: "Q4_K_M" });
+    assert.deepEqual(await getLmStudioRestModelDownloadStatus({ baseUrl: "http://localhost:1234/api/v1", jobId: "owner/model Q4" }), { status: "completed" });
+    assert.deepEqual(requests.slice(1), [
+      { url: "http://localhost:1234/api/v1/models/load", body: { model: "repo/model", context_length: 32_768, flash_attention: true, echo_load_config: true } },
+      { url: "http://localhost:1234/api/v1/models/unload", body: { instance_id: "instance-1" } },
+      { url: "http://localhost:1234/api/v1/models/download", body: { model: "repo/model", quantization: "Q4_K_M" } },
+      { url: "http://localhost:1234/api/v1/models/download/status/owner%2Fmodel%20Q4" }
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test("selects capability-aware inference protocol orders", () => {
+  assert.deepEqual(inferenceProtocolOrder(testConfiguration({ provider: LOCOPI_PROVIDERS.lmstudioRest }), false), ["responses", "chat-completions", "lmstudio-rest"]);
+  assert.deepEqual(inferenceProtocolOrder(testConfiguration({ provider: LOCOPI_PROVIDERS.lmstudioRest }), true), ["responses", "chat-completions"]);
+  assert.deepEqual(inferenceProtocolOrder(testConfiguration({ provider: LOCOPI_PROVIDERS.unslothStudio }), false), ["responses", "chat-completions"]);
+  assert.deepEqual(inferenceProtocolOrder(testConfiguration({ provider: LOCOPI_PROVIDERS.lmstudioRest, inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.lmstudioRest }), true), ["lmstudio-rest"]);
+  assert.throws(() => inferenceProtocolOrder(testConfiguration({ provider: LOCOPI_PROVIDERS.unslothStudio, inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.lmstudioRest })), /requires the lmstudio-rest provider/u);
+});
+
+test("sends explicit Unsloth reasoning and server-tool options", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const restore = mockFetch(async (url, init) => {
+    if (url === "http://localhost:8888/v1/models") {
+      assert.equal(/** @type {Record<string, string>} */ (init?.headers ?? {}).Authorization, "Bearer sk-unsloth-test");
+      return jsonResponse({ data: [{ id: "unsloth-model" }] });
+    }
+    assert.equal(url, "http://localhost:8888/v1/responses");
+    requestBody = JSON.parse(String(init?.body));
+    return sseResponse("data: {\"type\":\"response.output_text.delta\",\"delta\":\"done\"}\n\n");
+  });
+  try {
+    const parts = [];
+    for await (const part of streamLocalChatParts({
+      apiKey: "sk-unsloth-test",
+      configuration: testConfiguration({
+        provider: LOCOPI_PROVIDERS.unslothStudio,
+        baseUrl: "http://localhost:8888/v1",
+        inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.responses,
+        reasoningMode: "on",
+        unslothServerTools: ["python", "web_search"],
+        unslothSessionId: "session-1"
+      })
+    }, [{ role: "user", content: "Research this." }], "unsloth-model")) {
+      parts.push(part);
+    }
+    assert.equal(requestBody?.enable_thinking, true);
+    assert.equal(requestBody?.enable_tools, true);
+    assert.deepEqual(requestBody?.enabled_tools, ["python", "web_search"]);
+    assert.equal(requestBody?.session_id, "session-1");
+    assert.deepEqual(parts, [{ type: "text", text: "done" }]);
+  } finally {
+    restore();
+  }
 });
 
 test("extracts Ollama chat deltas", () => {
@@ -317,13 +498,15 @@ test("resolves Locopi instruction modes", () => {
     provider: LOCOPI_PROVIDERS.openaiCompatible,
     model: "local-model",
     baseUrl: "http://localhost:1234/v1",
+    inferenceProtocol: "auto",
     openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
-    endpointDiscovery: Object.values(LOCOPI_PROVIDERS),
+    endpointDiscovery: [...LOCOPI_DISCOVERY_SOURCES],
     authMode: /** @type {const} */ ("none"),
     autoLoadModels: true,
     maxOutputTokens: 0,
     maxInputTokens: 0,
     temperature: undefined,
+    reasoningMode: "auto",
     streamIdleTimeoutMs: 120_000,
     editProgressIntervalMs: 30_000,
     inlineCompletions: { enabled: false, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
@@ -331,6 +514,10 @@ test("resolves Locopi instruction modes", () => {
     imageInput: "auto",
     toolCalling: "auto",
     toolStrict: true,
+    lmstudioStatefulChat: true,
+    lmstudioMcpPlugins: [],
+    unslothServerTools: [],
+    unslothSessionId: "",
     useModelDefaultCompactionLimit: true,
     compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.ninetyPercent,
     debugLevel: LOCOPI_DEBUG_LEVELS.off,
@@ -352,13 +539,15 @@ test("resolves model and fallback compaction token limits", () => {
     provider: LOCOPI_PROVIDERS.openaiCompatible,
     model: "local-model",
     baseUrl: "http://localhost:1234/v1",
+    inferenceProtocol: "auto",
     openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
-    endpointDiscovery: Object.values(LOCOPI_PROVIDERS),
+    endpointDiscovery: [...LOCOPI_DISCOVERY_SOURCES],
     authMode: "none",
     autoLoadModels: true,
     maxOutputTokens: 0,
     maxInputTokens: 0,
     temperature: undefined,
+    reasoningMode: "auto",
     streamIdleTimeoutMs: 120_000,
     editProgressIntervalMs: 30_000,
     inlineCompletions: { enabled: false, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
@@ -366,6 +555,10 @@ test("resolves model and fallback compaction token limits", () => {
     imageInput: "auto",
     toolCalling: "auto",
     toolStrict: true,
+    lmstudioStatefulChat: true,
+    lmstudioMcpPlugins: [],
+    unslothServerTools: [],
+    unslothSessionId: "",
     useModelDefaultCompactionLimit: true,
     compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.ninetyPercent,
     debugLevel: LOCOPI_DEBUG_LEVELS.off,
@@ -682,7 +875,7 @@ test("does not leak models from any separate Ollama server", async () => {
       apiKey: undefined,
       configuration: testConfiguration({
         baseUrl: "http://localhost:1234",
-        endpointDiscovery: Object.values(LOCOPI_PROVIDERS)
+        endpointDiscovery: [...LOCOPI_DISCOVERY_SOURCES]
       })
     });
     assert.deepEqual(models.map(({ id }) => id), ["chat-model"]);
@@ -738,7 +931,7 @@ test("layers LM Studio metadata from the single server root", async () => {
       apiKey: undefined,
       configuration: testConfiguration({
         baseUrl: "http://localhost:1234",
-        endpointDiscovery: Object.values(LOCOPI_PROVIDERS)
+        endpointDiscovery: [...LOCOPI_DISCOVERY_SOURCES]
       })
     });
     assert.deepEqual(models.map(({ id, contextWindow, vision, toolCalling }) => ({ id, contextWindow, vision, toolCalling })), [{ id: "chat-model", contextWindow: 262_144, vision: true, toolCalling: true }]);
@@ -790,7 +983,7 @@ test("does not climb from a forced OpenAI /v1 path to unconfigured native siblin
       apiKey: undefined,
       configuration: testConfiguration({
         baseUrl: "http://localhost:1234/v1",
-        endpointDiscovery: Object.values(LOCOPI_PROVIDERS)
+        endpointDiscovery: [...LOCOPI_DISCOVERY_SOURCES]
       })
     });
     assert.deepEqual(models.map(({ id, vision }) => ({ id, vision })), [{ id: "chat-model", vision: undefined }]);
@@ -1519,6 +1712,7 @@ test("routes LM Studio generation through the OpenAI-compatible tool pipeline", 
       configuration: testConfiguration({
         provider: LOCOPI_PROVIDERS.lmstudioRest,
         baseUrl: "http://localhost:1234/api/v1",
+        inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.chatCompletions,
         endpointDiscovery: [LOCOPI_PROVIDERS.lmstudioRest]
       })
     }, [{ role: "user", content: "Read more LM Studio code." }], "chat-model", {
@@ -1585,13 +1779,15 @@ function testConfiguration(overrides = {}) {
     provider: LOCOPI_PROVIDERS.openaiCompatible,
     model: "chat-model",
     baseUrl: "http://localhost:1234",
+    inferenceProtocol: "auto",
     openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
-    endpointDiscovery: Object.values(LOCOPI_PROVIDERS),
+    endpointDiscovery: [...LOCOPI_DISCOVERY_SOURCES],
     authMode: "none",
     autoLoadModels: true,
     maxOutputTokens: 0,
     maxInputTokens: 0,
     temperature: undefined,
+    reasoningMode: "auto",
     streamIdleTimeoutMs: 120_000,
     editProgressIntervalMs: 30_000,
     inlineCompletions: { enabled: false, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
@@ -1599,6 +1795,10 @@ function testConfiguration(overrides = {}) {
     imageInput: "auto",
     toolCalling: "auto",
     toolStrict: true,
+    lmstudioStatefulChat: true,
+    lmstudioMcpPlugins: [],
+    unslothServerTools: [],
+    unslothSessionId: "",
     useModelDefaultCompactionLimit: true,
     compactionFallbackStrategy: LOCOPI_COMPACTION_FALLBACK_STRATEGIES.ninetyPercent,
     debugLevel: LOCOPI_DEBUG_LEVELS.off,

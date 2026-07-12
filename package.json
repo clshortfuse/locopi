@@ -101,6 +101,10 @@
         "title": "Locopi: Select Model"
       },
       {
+        "command": "locopi.manageLmStudioModels",
+        "title": "Locopi: Manage LM Studio Models"
+      },
+      {
         "command": "locopi.showInlineCompletionOptions",
         "title": "Locopi: Show Inline Completion Options"
       },
@@ -154,11 +158,13 @@
           "enum": [
             "openai-compatible",
             "lmstudio-rest",
+            "unsloth-studio",
             "ollama"
           ],
           "enumDescriptions": [
             "OpenAI-compatible endpoints such as LM Studio /v1 or Ollama OpenAI compatibility.",
-            "LM Studio native REST v1 endpoints under /api/v1.",
+            "LM Studio with native /api/v1 management and capability-aware native or OpenAI-compatible inference.",
+            "Unsloth Studio authenticated OpenAI-compatible endpoints, normally under http://localhost:8888/v1.",
             "Ollama native endpoints under /api."
           ],
           "type": "string"
@@ -182,8 +188,25 @@
           "type": "string"
         },
         "locopi.baseUrl": {
-          "default": "http://localhost:1234/",
-          "description": "Single local server base URL. Locopi derives OpenAI-compatible, LM Studio REST, or Ollama protocol endpoints from this URL.",
+          "default": "",
+          "description": "Local server base URL. Empty uses the provider default: port 1234 for OpenAI-compatible/LM Studio and http://localhost:8888/v1 for Unsloth Studio.",
+          "type": "string"
+        },
+        "locopi.inferenceProtocol": {
+          "default": "auto",
+          "description": "Inference wire protocol. Auto uses capability-aware provider defaults and endpoint fallback.",
+          "enum": [
+            "auto",
+            "responses",
+            "chat-completions",
+            "lmstudio-rest"
+          ],
+          "enumDescriptions": [
+            "Prefer Responses for LM Studio and Unsloth, then Chat Completions; use LM Studio native v1 as a no-custom-tool fallback.",
+            "Use OpenAI-compatible POST /responses only.",
+            "Use OpenAI-compatible POST /chat/completions only.",
+            "Use LM Studio native POST /api/v1/chat only. This protocol cannot accept VS Code custom tools."
+          ],
           "type": "string"
         },
         "locopi.openaiEndpoint": {
@@ -261,6 +284,16 @@
             "null"
           ]
         },
+        "locopi.reasoningMode": {
+          "default": "auto",
+          "description": "Provider reasoning mode where supported. Auto preserves provider and model defaults.",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "type": "string"
+        },
         "locopi.streamIdleTimeoutMs": {
           "default": 120000,
           "description": "Milliseconds to wait for stream activity before timing out. Set to 0 to disable.",
@@ -335,6 +368,39 @@
           "default": true,
           "description": "Normalize tool schemas for strict structured-output validation where supported by the local OpenAI-compatible endpoint.",
           "type": "boolean"
+        },
+        "locopi.lmstudio.statefulChat": {
+          "default": true,
+          "description": "Preserve native LM Studio /api/v1/chat response IDs across @locopi turns. Applies only when native inference is selected.",
+          "type": "boolean"
+        },
+        "locopi.lmstudio.mcpPlugins": {
+          "default": [],
+          "description": "LM Studio plugin IDs available to native /api/v1/chat, such as mcp/playwright. Locopi does not provision or authorize these integrations.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "locopi.unsloth.serverTools": {
+          "default": [],
+          "description": "Unsloth Studio tools executed on the endpoint host. Enabling bash or Python allows model-directed code execution. Keep empty to use only VS Code-managed client tools.",
+          "items": {
+            "enum": [
+              "python",
+              "bash",
+              "web_search"
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "locopi.unsloth.sessionId": {
+          "default": "",
+          "description": "Optional Unsloth server-tool session identifier. Reuses server-side tool state such as a Python kernel across calls.",
+          "type": "string"
         },
         "locopi.useModelDefaultCompactionLimit": {
           "default": true,

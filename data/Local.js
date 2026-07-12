@@ -2,8 +2,9 @@
 
 /** @typedef {string | number | boolean | null | object} LocalJsonValue */
 
-/** @typedef {'openai-compatible' | 'lmstudio-rest' | 'ollama'} LocopiProvider */
+/** @typedef {'openai-compatible' | 'lmstudio-rest' | 'unsloth-studio' | 'ollama'} LocopiProvider */
 /** @typedef {'chat-completions' | 'responses'} LocopiOpenAIEndpoint */
+/** @typedef {'auto' | 'chat-completions' | 'responses' | 'lmstudio-rest'} LocopiInferenceProtocol */
 /** @typedef {'system' | 'user' | 'assistant' | 'tool'} LocalChatRole */
 
 /**
@@ -24,6 +25,8 @@
  * @property {boolean | undefined} [vision]
  * @property {boolean | undefined} [toolCalling]
  * @property {boolean | undefined} [loaded]
+ * @property {'llm' | 'embedding' | undefined} [kind]
+ * @property {string | undefined} [instanceId]
  */
 
 /**
@@ -136,6 +139,7 @@
  * @property {string | null} [architecture]
  * @property {number} [max_context_length]
  * @property {{ vision?: boolean, trained_for_tool_use?: boolean }} [capabilities]
+ * @property {{ id?: string, config?: { context_length?: number } }[]} [loaded_instances]
  */
 
 /**
@@ -144,12 +148,15 @@
  * @typedef {object} LmStudioRestStreamEvent
  * @property {string} type
  * @property {string} [content]
+ * @property {number} [progress]
  * @property {LmStudioRestChatResponse} [result]
  */
 
 /**
  * @typedef {object} LmStudioRestChatResponse
- * @property {{ type: string, content?: string }[]} [output]
+ * @property {{ type: string, content?: string, tool?: string, arguments?: object, output?: string }[]} [output]
+ * @property {{ input_tokens?: number, total_output_tokens?: number, reasoning_output_tokens?: number, tokens_per_second?: number, time_to_first_token_seconds?: number }} [stats]
+ * @property {string} [response_id]
  */
 
 /**

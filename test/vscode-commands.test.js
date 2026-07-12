@@ -28,8 +28,8 @@ test("status dashboard explains LM Studio metadata and generation routing", () =
   runtime.configuration.endpointDiscovery = ["openai-compatible", "lmstudio-rest"];
   const html = locopiStatusDashboardHtml(runtime);
 
-  assert.match(html, /OpenAI-compatible chat-completions generation/u);
-  assert.match(html, /native \/api\/v1 retained for metadata and model loading/u);
+  assert.match(html, /Auto: Responses → Chat Completions → native \/api\/v1\/chat/u);
+  assert.match(html, /LM Studio native \/api\/v1 metadata and model loading enabled/u);
   assert.match(html, /LM Studio native \/api\/v1 metadata and model loading enabled/u);
 });
 
@@ -82,6 +82,7 @@ function testRuntime() {
       provider: "openai-compatible",
       model: "local-coder",
       baseUrl: "http://localhost:1234/",
+      inferenceProtocol: "auto",
       openaiEndpoint: "chat-completions",
       endpointDiscovery: ["openai-compatible"],
       authMode: "apiKey",
@@ -89,6 +90,7 @@ function testRuntime() {
       maxOutputTokens: 0,
       maxInputTokens: 0,
       temperature: undefined,
+      reasoningMode: "auto",
       streamIdleTimeoutMs: 120_000,
       editProgressIntervalMs: 30_000,
       inlineCompletions: { enabled: true, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
@@ -96,6 +98,10 @@ function testRuntime() {
       imageInput: "auto",
       toolCalling: "auto",
       toolStrict: true,
+      lmstudioStatefulChat: true,
+      lmstudioMcpPlugins: [],
+      unslothServerTools: [],
+      unslothSessionId: "",
       useModelDefaultCompactionLimit: true,
       compactionFallbackStrategy: "ninety-percent",
       debugLevel: "off",

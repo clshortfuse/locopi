@@ -42,6 +42,20 @@ test("reads selected chat participant model source by default", () => {
   });
 });
 
+test("uses safe Unsloth Studio defaults and normalizes server tools", () => {
+  const configuration = readLocopiConfiguration(configurationApi({
+    provider: LOCOPI_PROVIDERS.unslothStudio,
+    "unsloth.serverTools": ["python", "invalid", "python", "web_search"],
+    "unsloth.sessionId": " session-1 "
+  }));
+  assert.equal(configuration.baseUrl, "http://localhost:8888/v1");
+  assert.equal(configuration.authMode, "apiKey");
+  assert.equal(configuration.inferenceProtocol, "auto");
+  assert.equal(configuration.reasoningMode, "auto");
+  assert.deepEqual(configuration.unslothServerTools, ["python", "web_search"]);
+  assert.equal(configuration.unslothSessionId, "session-1");
+});
+
 test("normalizes inline completion configuration", () => {
   const configuration = readLocopiConfiguration(configurationApi({
     editProgressIntervalMs: 0,
@@ -230,6 +244,64 @@ test("chat participant renders reasoning as thinking progress", async () => {
       { value: "considering", metadata: undefined },
       { value: "", metadata: { vscode_reasoning_done: true } }
     ]);
+  } finally {
+    restore();
+  }
+});
+
+test("chat participant continues stateful LM Studio native responses", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const restore = mockFetch(async (url, init) => {
+    if (url === "http://localhost:1234/models") {
+      return new Response("not found", { status: 404 });
+    }
+    if (url === "http://localhost:1234/api/v1/models") {
+      return Response.json({ models: [{ type: "llm", key: "chat-model", loaded_instances: [{ id: "instance-1" }] }] });
+    }
+    assert.equal(url, "http://localhost:1234/api/v1/chat");
+    requestBody = JSON.parse(String(init?.body));
+    return Response.json({ response_id: "response-2", output: [{ type: "message", content: "continued" }], stats: { input_tokens: 2, total_output_tokens: 1 } });
+  });
+
+  try {
+    const vscode = testVscodeApi({
+      provider: LOCOPI_PROVIDERS.lmstudioRest,
+      baseUrl: "http://localhost:1234",
+      inferenceProtocol: "lmstudio-rest",
+      endpointDiscovery: [LOCOPI_PROVIDERS.lmstudioRest],
+      model: "chat-model",
+      "lmstudio.statefulChat": true
+    });
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (vscode)));
+    /** @type {string[]} */
+    const markdown = [];
+    const result = await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+      prompt: "Continue",
+      references: [],
+      model: { vendor: "locopi", id: "chat-model" },
+      toolReferences: []
+    })), /** @type {import("vscode").ChatContext} */ (/** @type {unknown} */ ({ history: [
+      { prompt: "First" },
+      {
+        response: [{ value: { value: "first answer" } }],
+        result: { metadata: { locopiServerState: { provider: LOCOPI_PROVIDERS.lmstudioRest, baseUrl: "http://localhost:1234", model: "chat-model", responseId: "response-1" } } }
+      }
+    ] })), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      /** @param {string | import("vscode").MarkdownString} value */
+      markdown(value) { markdown.push(String(value)); },
+      progress() {}
+    })), cancellationToken());
+
+    assert.equal(requestBody?.previous_response_id, "response-1");
+    assert.equal(requestBody?.input, "Continue");
+    assert.deepEqual(markdown, ["continued"]);
+    assert.deepEqual(result?.metadata?.locopiServerState, {
+      provider: LOCOPI_PROVIDERS.lmstudioRest,
+      baseUrl: "http://localhost:1234",
+      model: "chat-model",
+      responseId: "response-2"
+    });
   } finally {
     restore();
   }
