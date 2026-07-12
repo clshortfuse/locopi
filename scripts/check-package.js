@@ -7,6 +7,8 @@ import { LOCOPI_LANGUAGE_MODEL_VENDOR } from "../lib/vscode/language-model-provi
 const PACKAGE_PATH = new URL("../package.json", import.meta.url);
 const REQUIRED_FILES = [
   "README.md",
+  "docs/lmstudio-setup-guide.md",
+  "docs/unsloth-studio-setup-guide.md",
   "data/vscode-dts/package.json",
   "data/vscode-dts/vscode.d.ts",
   "data/vscode-dts/vscode.proposed.chatProvider-shim.d.ts",
@@ -41,6 +43,7 @@ const PACKAGE_FILES = [
   ".env.example",
   "README.md",
   "data",
+  "docs",
   "extension.js",
   "lib",
   "media",

@@ -64,6 +64,7 @@
     ".env.example",
     "README.md",
     "data",
+    "docs",
     "extension.js",
     "lib",
     "media",

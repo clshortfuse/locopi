@@ -14,6 +14,7 @@ const vsceArgs = [
   "@vscode/vsce",
   "package",
   "--no-dependencies",
+  "--no-rewrite-relative-links",
   "--skip-license",
   "--allow-missing-repository",
   "--out",
