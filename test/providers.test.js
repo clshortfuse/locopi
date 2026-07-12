@@ -1463,10 +1463,10 @@ test("preserves quoted raw XML tool-call text when no tools are offered", async 
   }
 });
 
-test("repairs raw XML tool-call text from LM Studio REST streams", async () => {
+test("routes LM Studio generation through the OpenAI-compatible tool pipeline", async () => {
   const fixture = await readRawXmlToolCallStreamFixture("lmstudio-rest-raw-xml-tool-call-stream.json");
   const events = fixture.chunks
-    .map((content) => `data: ${JSON.stringify({ type: "message.delta", content })}\n\n`)
+    .map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`)
     .join("");
   const restore = mockFetch(async (url) => {
     if (url === "http://localhost:1234/api/v1/models") {
@@ -1480,7 +1480,10 @@ test("repairs raw XML tool-call text from LM Studio REST streams", async () => {
         }]
       });
     }
-    assert.equal(url, "http://localhost:1234/api/v1/chat");
+    if (url === "http://localhost:1234/v1/models") {
+      return jsonResponse({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/chat/completions");
     return sseResponse(events);
   });
   try {
