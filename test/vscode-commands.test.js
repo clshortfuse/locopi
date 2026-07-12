@@ -8,7 +8,75 @@ import { LOCOPI_COMMANDS, locopiStatusDashboardHtml, registerLocopiCommands } fr
 /** @typedef {{ viewType: string, title: string, showOptions: unknown, panelOptions: unknown, webview: { html: string }, dispose(): void }} TestWebviewPanel */
 
 test("status dashboard renders local provider state", () => {
-  const html = locopiStatusDashboardHtml({
+  const html = locopiStatusDashboardHtml(testRuntime());
+
+  assert.match(html, /Locopi Status/u);
+  assert.match(html, /local-coder/u);
+  assert.match(html, /Inline completions/u);
+  assert.match(html, /Provider diagnostics/u);
+  assert.match(html, /VS Code 1\.128\.0/u);
+  assert.match(html, /Agent mode/u);
+  assert.match(html, /Model customization/u);
+  assert.match(html, /Native thinking/u);
+  assert.match(html, /Usage reporting/u);
+  assert.match(html, /command:locopi\.showInlineCompletionOptions/u);
+});
+
+test("status dashboard explains LM Studio metadata and generation routing", () => {
+  const runtime = testRuntime();
+  runtime.configuration.provider = "lmstudio-rest";
+  runtime.configuration.endpointDiscovery = ["openai-compatible", "lmstudio-rest"];
+  const html = locopiStatusDashboardHtml(runtime);
+
+  assert.match(html, /OpenAI-compatible chat-completions generation/u);
+  assert.match(html, /native \/api\/v1 retained for metadata and model loading/u);
+  assert.match(html, /LM Studio native \/api\/v1 metadata and model loading enabled/u);
+});
+
+test("registers status bar and chat status surfaces", async () => {
+  /** @type {TestStatusItem[]} */
+  const statusItems = [];
+  /** @type {TestChatStatusItem[]} */
+  const chatStatusItems = [];
+  const vscode = createCommandApiStub({ statusItems, chatStatusItems });
+  const context = { subscriptions: [], secrets: { get: async () => {} } };
+
+  registerLocopiCommands(context, /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)));
+  await Promise.resolve();
+
+  assert.equal(statusItems.length, 1);
+  assert.equal(statusItems[0].text, "$(locopi-logo)");
+  assert.equal(statusItems[0].command, LOCOPI_COMMANDS.status);
+  assert.equal(chatStatusItems.length, 1);
+  assert.equal(chatStatusItems[0].title, "Locopi");
+  assert.match(String(chatStatusItems[0].detail), /Inline completions/u);
+});
+
+test("status command opens dashboard webview", async () => {
+  /** @type {TestWebviewPanel[]} */
+  const panels = [];
+  const vscode = createCommandApiStub({ panels });
+  const context = { subscriptions: [], secrets: { get: async () => {} } };
+  const restore = mockFetch(async () => Response.json({ data: [{ id: "local-model" }] }));
+
+  try {
+    registerLocopiCommands(context, /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)));
+    await vscode.commands.executeCommand(LOCOPI_COMMANDS.status);
+
+    assert.equal(panels.length, 1);
+    assert.equal(panels[0].viewType, "locopi.status");
+    assert.match(panels[0].webview.html, /Locopi Status/u);
+    assert.match(panels[0].webview.html, /1 model discovered/u);
+  } finally {
+    restore();
+  }
+});
+
+/**
+ * @returns {import("../lib/vscode/runtime.js").LocopiRuntime}
+ */
+function testRuntime() {
+  return {
     apiKey: "secret",
     configuration: {
       provider: "openai-compatible",
@@ -37,7 +105,8 @@ test("status dashboard renders local provider state", () => {
       chatInstructionsRegexReplacement: "",
       chatInstructionsRegexFlags: "g"
     }
-  });
+  };
+}
 
   assert.match(html, /Locopi Status/u);
   assert.match(html, /local-coder/u);
@@ -77,6 +146,15 @@ test("status command opens dashboard webview", async () => {
   assert.equal(panels[0].viewType, "locopi.status");
   assert.match(panels[0].webview.html, /Locopi Status/u);
 });
+
+/** @param {(url: string, init?: RequestInit) => Promise<Response>} handler */
+function mockFetch(handler) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = /** @type {typeof fetch} */ (async (input, init) => handler(String(input), init));
+  return () => {
+    globalThis.fetch = originalFetch;
+  };
+}
 
 /**
  * @param {{ statusItems?: TestStatusItem[], chatStatusItems?: TestChatStatusItem[], panels?: TestWebviewPanel[] }} [options]
