@@ -11,14 +11,6 @@
   "author": "Carlos Lopez Jr. <clshortfuse@gmail.com> (https://shortfuse.org/)",
   "publisher": "shortfuse",
   "license": "UNLICENSED",
-  "homepage": "https://github.com/clshortfuse/locopi",
-  "bugs": {
-    "url": "https://github.com/clshortfuse/locopi/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/clshortfuse/locopi.git"
-  },
   "keywords": [
     "vscode",
     "chat",
@@ -36,7 +28,7 @@
   "types": "./types/extension.d.ts",
   "engines": {
     "node": ">=22",
-    "vscode": "^1.125.0"
+    "vscode": "^1.128.0"
   },
   "enabledApiProposals": [
     "chatStatusItem",
@@ -441,7 +433,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.19.17",
-    "@types/vscode": "^1.116.0",
+    "@vscode/dts": "^0.4.1",
     "eslint": "^10.2.1",
     "eslint-plugin-jsdoc": "^62.9.0",
     "eslint-plugin-unicorn": "^64.0.0",

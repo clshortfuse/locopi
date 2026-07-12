@@ -13,11 +13,11 @@
     "strict": true,
     "target": "ES2022",
     "types": [
-      "node",
-      "vscode"
+      "node"
     ]
   },
   "include": [
+    "data/vscode-dts/**/*.d.ts",
     "data/**/*.js",
     "extension.js",
     "lib/**/*.js",

@@ -7,6 +7,12 @@ import { LOCOPI_LANGUAGE_MODEL_VENDOR } from "../lib/vscode/language-model-provi
 const PACKAGE_PATH = new URL("../package.json", import.meta.url);
 const REQUIRED_FILES = [
   "README.md",
+  "data/vscode-dts/package.json",
+  "data/vscode-dts/vscode.d.ts",
+  "data/vscode-dts/vscode.proposed.chatProvider-shim.d.ts",
+  "data/vscode-dts/vscode.proposed.chatProvider.d.ts",
+  "data/vscode-dts/vscode.proposed.chatStatusItem.d.ts",
+  "data/vscode-dts/vscode.proposed.languageModelThinkingPart.d.ts",
   "data/index.js",
   "data/Local.js",
   "extension.js",
@@ -58,13 +64,13 @@ function checkManifest(manifest) {
 
   assertEqual(manifest.name, "locopi", "package name");
   assertEqual(manifest.displayName, "Locopi", "display name");
-  assertEqual(manifest.homepage, "https://github.com/clshortfuse/locopi", "package homepage");
-  assertEqual(readRecord(manifest.bugs, "bugs").url, "https://github.com/clshortfuse/locopi/issues", "package bugs URL");
-  assertEqual(readRecord(manifest.repository, "repository").url, "https://github.com/clshortfuse/locopi.git", "package repository URL");
+  assertPropertyAbsent(manifest, "homepage", "package homepage until the repository exists");
+  assertPropertyAbsent(manifest, "bugs", "package bugs URL until the repository exists");
+  assertPropertyAbsent(manifest, "repository", "package repository URL until the repository exists");
   assertEqual(manifest.type, "module", "package type");
   assertEqual(manifest.main, "./extension.js", "extension main");
   assertEqual(manifest.types, "./types/extension.d.ts", "extension declaration entry");
-  assertEqual(readRecord(manifest.engines, "engines").vscode, "^1.125.0", "VS Code engine range");
+  assertEqual(readRecord(manifest.engines, "engines").vscode, "^1.128.0", "VS Code engine range");
   assertEqual(readRecord(manifest.engines, "engines").node, ">=22", "Node engine range");
   assertStringArrayEqual(readArray(manifest.activationEvents, "activationEvents"), ["onLanguageModelChat:locopi", "onStartupFinished"], "activation events");
   assertStringArrayEqual(readArray(manifest.enabledApiProposals, "enabledApiProposals"), ["chatStatusItem", "chatProvider", "languageModelThinkingPart"], "enabled API proposals");
@@ -247,6 +253,17 @@ function assertEqual(actual, expected, label) {
  */
 function assertStringArrayEqual(actual, expected, label) {
   assertEqual(JSON.stringify(actual), JSON.stringify(expected), label);
+}
+
+/**
+ * @param {Record<string, import("../data/Local.js").LocalJsonValue>} record
+ * @param {string} key
+ * @param {string} label
+ */
+function assertPropertyAbsent(record, key, label) {
+  if (Object.hasOwn(record, key)) {
+    throw new Error(`Expected ${label} to be absent.`);
+  }
 }
 
 /**
