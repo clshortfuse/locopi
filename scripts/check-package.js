@@ -28,20 +28,27 @@ const REQUIRED_FILES = [
   "media/status-icons/locopi.svg",
   "tsconfig.types.json",
   "types/extension.d.ts",
+  "types/lib/vscode/activate-core.d.ts",
   "types/lib/vscode/commands.d.ts",
+  "types/lib/vscode/fail-closed-language-model-provider.d.ts",
   "types/lib/vscode/inline-completions.d.ts",
   "types/lib/vscode/instruction-replacements.d.ts",
   "types/lib/vscode/tool-progress.d.ts",
   "lib/local-api/client.js",
+  "lib/vscode/activate-core.js",
   "lib/vscode/activate.js",
   "lib/vscode/chat-participant.js",
   "lib/vscode/commands.js",
   "lib/vscode/configuration.js",
   "lib/vscode/diagnostics.js",
+  "lib/vscode/fail-closed-language-model-provider.js",
   "lib/vscode/inline-completions.js",
   "lib/vscode/instruction-replacements.js",
   "lib/vscode/language-model-provider.js",
-  "lib/vscode/tool-progress.js"
+  "lib/vscode/tool-progress.js",
+  "scripts/bump-vscode-engine.js",
+  "scripts/smoke-vsix.js",
+  "test/extension-host/index.cjs"
 ];
 const PACKAGE_FILES = [
   ".env.example",
@@ -77,7 +84,7 @@ function checkManifest(manifest) {
   assertEqual(manifest.type, "module", "package type");
   assertEqual(manifest.main, "./extension.js", "extension main");
   assertEqual(manifest.types, "./types/extension.d.ts", "extension declaration entry");
-  assertEqual(readRecord(manifest.engines, "engines").vscode, "^1.128.0", "VS Code engine range");
+  assertEqual(readRecord(manifest.engines, "engines").vscode, "^1.129.0", "VS Code engine range");
   assertEqual(readRecord(manifest.engines, "engines").node, ">=22", "Node engine range");
   assertStringArrayEqual(readArray(manifest.activationEvents, "activationEvents"), ["onLanguageModelChat:locopi", "onStartupFinished"], "activation events");
   assertStringArrayEqual(readArray(manifest.enabledApiProposals, "enabledApiProposals"), ["chatStatusItem", "chatProvider", "languageModelThinkingPart"], "enabled API proposals");
@@ -146,7 +153,7 @@ function checkManifest(manifest) {
   const languageModelProvider = readRecord(provider, "language model provider");
   assertValidLanguageModelProviderKeys(languageModelProvider);
   assertEqual(languageModelProvider.displayName, "Locopi", "language model provider display name");
-  assertEqual(languageModelProvider.managementCommand, LOCOPI_COMMANDS.manage, "language model provider management command");
+  assertPropertyAbsent(languageModelProvider, "managementCommand", "deprecated language model provider management command");
 }
 
 /**
@@ -298,7 +305,7 @@ function assertPropertyAbsent(record, key, label) {
  */
 function assertValidLanguageModelProviderKeys(languageModelProvider) {
   const actualKeys = Object.keys(languageModelProvider);
-  const allowedKeys = new Set(["vendor", "displayName", "configuration", "managementCommand", "when"]);
+  const allowedKeys = new Set(["vendor", "displayName", "configuration", "when"]);
   for (const key of actualKeys) {
     if (!allowedKeys.has(key)) {
       throw new Error(`Unexpected language model provider contribution key: ${JSON.stringify(key)}.`);

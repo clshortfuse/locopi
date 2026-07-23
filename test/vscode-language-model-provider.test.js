@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { registerFailClosedLocopiLanguageModelProvider } from "../lib/vscode/fail-closed-language-model-provider.js";
 import { createLocopiLanguageModelProvider, languageModelInformationFromLocalModel, registerLocopiLanguageModelProvider, VSCODE_LANGUAGE_MODEL_USAGE_MIME } from "../lib/vscode/language-model-provider.js";
 
 /** @param {Record<string, unknown>} [values] */
@@ -48,9 +49,11 @@ function createVscodeApi(values = {}) {
     }
   }
 
-  return {
+  const vscode = {
+    languageModelProvider: /** @type {import("vscode").LanguageModelChatProvider | undefined} */ (undefined),
     lm: /** @type {{ registerLanguageModelChatProvider(): { dispose(): void }, selectChatModels?: (selector?: { vendor?: string }) => Promise<readonly import("vscode").LanguageModelChat[]> }} */ ({
-      registerLanguageModelChatProvider() {
+      registerLanguageModelChatProvider(/** @type {string} */ _vendor, /** @type {import("vscode").LanguageModelChatProvider} */ provider) {
+        vscode.languageModelProvider = provider;
         return { dispose() {} };
       }
     }),
@@ -75,6 +78,7 @@ function createVscodeApi(values = {}) {
       }
     }
   };
+  return vscode;
 }
 
 test("prewarms Locopi language models after registration", () => {
@@ -90,8 +94,138 @@ test("prewarms Locopi language models after registration", () => {
 
   registerLocopiLanguageModelProvider(context, /** @type {Parameters<typeof registerLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
 
-  assert.equal(context.subscriptions.length, 4);
+  assert.equal(context.subscriptions.length, 5);
   assert.deepEqual(selections, [{ vendor: "locopi" }]);
+});
+
+test("bootstrap provider protects configured Locopi model identifiers", async () => {
+  const configuration = new Map([
+    ["locopi.model", "configured-model"],
+    ["chat.utilityModel", "locopi/utility-model"],
+    ["inlineChat.defaultModel", "copilot/other-model"]
+  ]);
+  const vscode = createVscodeApi();
+  vscode.workspace.getConfiguration = (section = "") => ({
+    get(key, defaultValue) {
+      return configuration.get(`${section}.${key}`) ?? defaultValue;
+    },
+    async update() {}
+  });
+
+  registerFailClosedLocopiLanguageModelProvider({ subscriptions: [] }, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+  const information = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+
+  assert.deepEqual(new Set(information?.map((model) => model.id)), new Set(["configured-model", "utility-model"]));
+  assert.ok(information?.every((model) => model.isBYOK === true));
+});
+
+test("bootstrap provider persists and retains protected local model history", async () => {
+  const state = new Map([["locopi.protectedModelIds.v1", ["historical-model"]]]);
+  /** @type {readonly string[] | undefined} */
+  let stored;
+  const vscode = createVscodeApi({ model: "configured-model" });
+  const context = {
+    subscriptions: [],
+    globalState: {
+      get(/** @type {string} */ key) {
+        return state.get(key);
+      },
+      async update(/** @type {string} */ key, /** @type {readonly string[]} */ value) {
+        state.set(key, [...value]);
+        stored = value;
+      }
+    }
+  };
+
+  registerFailClosedLocopiLanguageModelProvider(context, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+  const first = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  const second = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+
+  assert.deepEqual(new Set(first?.map((model) => model.id)), new Set(["configured-model", "historical-model"]));
+  assert.deepEqual(new Set(second?.map((model) => model.id)), new Set(["configured-model", "historical-model"]));
+  assert.deepEqual(stored, ["configured-model", "historical-model"]);
+});
+
+test("bootstrap provider handles unavailable implementation and delegate discovery failures locally", async () => {
+  const vscode = createVscodeApi({ model: "configured-model" });
+  const progress = fakeProgress();
+  /** @type {string[]} */
+  const errors = [];
+  const boundary = registerFailClosedLocopiLanguageModelProvider({ subscriptions: [] }, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)), {
+    logger: { debug() {}, info() {}, error(message) { errors.push(message); }, dispose() {} }
+  });
+
+  await vscode.languageModelProvider?.provideLanguageModelChatResponse(
+    /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "configured-model" }),
+    [],
+    /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({}),
+    progress,
+    cancellationToken()
+  );
+  const bootstrapTokens = await vscode.languageModelProvider?.provideTokenCount(
+    /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "configured-model" }),
+    "12345678",
+    cancellationToken()
+  );
+  assert.match(/** @type {{ value: string }} */ (progress.parts[0]).value, /No local endpoint request was sent/u);
+  assert.equal(bootstrapTokens, 2);
+
+  let discoveryThrows = false;
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      if (discoveryThrows) {
+        throw new Error("discovery unavailable");
+      }
+      return [];
+    },
+    async provideLanguageModelChatResponse() {},
+    async provideTokenCount() {
+      throw new Error("tokenizer unavailable");
+    }
+  });
+  const emptyDiscovery = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: false }, cancellationToken());
+  discoveryThrows = true;
+  const failedDiscovery = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: false }, cancellationToken());
+  const fallbackTokens = await vscode.languageModelProvider?.provideTokenCount(
+    /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "configured-model" }),
+    /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({ role: vscode.LanguageModelChatMessageRole.User, name: undefined, content: [new vscode.LanguageModelTextPart("1234")] }),
+    cancellationToken()
+  );
+
+  assert.deepEqual(emptyDiscovery?.map((model) => model.id), ["configured-model"]);
+  assert.deepEqual(failedDiscovery?.map((model) => model.id), ["configured-model"]);
+  assert.equal(fallbackTokens, 1);
+  assert.ok(errors.some((message) => message.includes("returned no models")));
+  assert.ok(errors.some((message) => message.includes("model discovery failed")));
+  assert.ok(errors.some((message) => message.includes("token counting failed")));
+});
+
+test("fail-closed provider propagates delegate request failures for host retry handling", async () => {
+  const vscode = createVscodeApi();
+  const boundary = registerFailClosedLocopiLanguageModelProvider({ subscriptions: [] }, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+  const transportError = new Error("transport unavailable");
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      return [];
+    },
+    async provideLanguageModelChatResponse() {
+      throw transportError;
+    },
+    async provideTokenCount() {
+      return 1;
+    }
+  });
+
+  await assert.rejects(
+    async () => vscode.languageModelProvider?.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model" }),
+      [],
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({}),
+      fakeProgress(),
+      cancellationToken()
+    ),
+    /** @param {Error} error */ (error) => error === transportError
+  );
 });
 
 test("returns fallback model immediately for silent model catalog requests", async () => {
@@ -154,6 +288,7 @@ test("advertises agent mode and per-model configuration for tool-capable models"
 
   assert.equal(information.isBYOK, true);
   assert.equal(information.isUserSelectable, true);
+  assert.equal("targetChatSessionType" in information, false);
   assert.equal(capabilities.agentMode, true);
   assert.deepEqual(capabilities.editTools, ["apply-patch"]);
   assert.equal(schema.properties?.temperature?.maximum, 2);
@@ -271,6 +406,50 @@ test("reports usage for VS Code context usage", async () => {
       completion_tokens_details: { reasoning_tokens: 8 }
     });
     assert.deepEqual(urls, ["http://localhost:1234/v1/models", "http://localhost:1234/v1/chat/completions"]);
+  } finally {
+    restore();
+  }
+});
+
+test("falls back to text when native language-model thinking parts are denied", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url.endsWith("/models")) {
+      return Response.json({ data: [{ id: "local-model", owned_by: "local" }] });
+    }
+    return Response.json({ choices: [{ message: { reasoning_content: "considering", content: "answer" } }] });
+  });
+  /** @type {string[]} */
+  const logs = [];
+
+  try {
+    const vscode = {
+      ...createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" }),
+      LanguageModelThinkingPart: class {
+        constructor() {
+          throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: languageModelThinkingPart");
+        }
+      }
+    };
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)), {
+      logger: { info(message) { logs.push(message); }, debug() {}, error() {}, show() {}, dispose() {} }
+    });
+    const progress = fakeProgress();
+
+    await provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model", name: "local-model", family: "local", version: "local-model", maxInputTokens: 1000, maxOutputTokens: 100, capabilities: {} }),
+      [/** @type {import("vscode").LanguageModelChatRequestMessage} */ (/** @type {unknown} */ ({ role: vscode.LanguageModelChatMessageRole.User, content: [new vscode.LanguageModelTextPart("think")] }))],
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ (/** @type {unknown} */ ({ tools: [], toolMode: vscode.LanguageModelChatToolMode.Auto })),
+      progress,
+      cancellationToken()
+    );
+
+    assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), [
+      "<details open><summary>Thinking</summary>\n\n",
+      "considering",
+      "\n\n</details>\n\n",
+      "answer"
+    ]);
+    assert.ok(logs.some((message) => message.includes("native language-model thinking parts are unavailable")));
   } finally {
     restore();
   }

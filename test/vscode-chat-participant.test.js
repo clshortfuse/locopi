@@ -249,6 +249,47 @@ test("chat participant renders reasoning as thinking progress", async () => {
   }
 });
 
+test("chat participant falls back when native Chat thinking parts are denied", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url.endsWith("/models")) {
+      return Response.json({ data: [{ id: "chat-model" }] });
+    }
+    return Response.json({ choices: [{ message: { reasoning_content: "considering", content: "answer" } }] });
+  });
+  /** @type {string[]} */
+  const logs = [];
+
+  try {
+    const vscode = {
+      ...testVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "chat-model", endpointDiscovery: [LOCOPI_PROVIDERS.openaiCompatible] }),
+      ChatResponseThinkingProgressPart: class {
+        constructor() {
+          throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: chatProvider");
+        }
+      }
+    };
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (vscode)), {
+      logger: { info(message) { logs.push(message); }, debug() {}, error() {}, show() {}, dispose() {} }
+    });
+    /** @type {string[]} */
+    const markdown = [];
+    /** @type {string[]} */
+    const progress = [];
+
+    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({ prompt: "Think", references: [], model: { vendor: "locopi", id: "chat-model" }, toolReferences: [] })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      markdown(/** @type {string | import("vscode").MarkdownString} */ value) { markdown.push(String(value)); },
+      progress(/** @type {string} */ value) { progress.push(value); },
+      push() {}
+    })), cancellationToken());
+
+    assert.deepEqual(markdown, ["answer"]);
+    assert.deepEqual(progress, ["Thinking…"]);
+    assert.ok(logs.some((message) => message.includes("native Chat thinking parts are unavailable")));
+  } finally {
+    restore();
+  }
+});
+
 test("chat participant continues stateful LM Studio native responses", async () => {
   /** @type {Record<string, unknown> | undefined} */
   let requestBody;

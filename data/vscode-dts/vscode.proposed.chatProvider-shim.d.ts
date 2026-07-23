@@ -1,5 +1,5 @@
 /*
- * Compatibility shim for microsoft/vscode 1.128.0's chatProvider proposal.
+ * Compatibility shim for microsoft/vscode 1.129.0's chatProvider proposal.
  * The proposal references ChatLocation without including its declaration.
  */
 

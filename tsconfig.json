@@ -21,6 +21,14 @@
     "data/**/*.js",
     "extension.js",
     "lib/**/*.js",
-    "test/**/*.js"
+    "scripts/**/*.js",
+    "test/**/*.js",
+    "test/**/*.cjs"
+  ],
+  "exclude": [
+    "node_modules",
+    "types",
+    "out",
+    "dist"
   ]
 }

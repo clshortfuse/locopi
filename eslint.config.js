@@ -85,5 +85,19 @@ export default [
     rules: {
       "unicorn/consistent-function-scoping": "off"
     }
+  },
+  {
+    files: ["test/**/*.cjs"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "commonjs",
+      globals: {
+        ...globals.nodeBuiltin,
+        ...globals.node
+      }
+    },
+    rules: {
+      "unicorn/prefer-module": "off"
+    }
   }
 ];

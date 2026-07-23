@@ -28,7 +28,7 @@
   "types": "./types/extension.d.ts",
   "engines": {
     "node": ">=22",
-    "vscode": "^1.128.0"
+    "vscode": "^1.129.0"
   },
   "enabledApiProposals": [
     "chatStatusItem",
@@ -489,8 +489,7 @@
     "languageModelChatProviders": [
       {
         "vendor": "locopi",
-        "displayName": "Locopi",
-        "managementCommand": "locopi.manage"
+        "displayName": "Locopi"
       }
     ]
   },
@@ -502,14 +501,19 @@
     "lint": "eslint .",
     "package:check": "npm run types && node scripts/check-package.js && npm pack --dry-run",
     "package:vsix": "npm run types && node scripts/check-package.js && node scripts/package-vsix.js",
+    "smoke:vsix": "node scripts/smoke-vsix.js",
     "test": "node --test test/*.test.js",
     "types": "node -e \"fs.rmSync('types', { recursive: true, force: true })\" && tsc -p tsconfig.types.json",
-    "validate": "npm run check && npm run lint && npm run package:check && npm run coverage"
+    "validate": "npm run check && npm run lint && npm run package:check && npm run coverage",
+    "vscode:engine": "node scripts/bump-vscode-engine.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/adm-zip": "^0.5.8",
     "@types/node": "^22.19.17",
     "@vscode/dts": "^0.4.1",
+    "@vscode/test-electron": "^3.0.0",
+    "adm-zip": "^0.6.0",
     "eslint": "^10.2.1",
     "eslint-plugin-jsdoc": "^62.9.0",
     "eslint-plugin-unicorn": "^64.0.0",

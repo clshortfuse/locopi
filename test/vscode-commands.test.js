@@ -14,7 +14,7 @@ test("status dashboard renders local provider state", () => {
   assert.match(html, /local-coder/u);
   assert.match(html, /Inline completions/u);
   assert.match(html, /Provider diagnostics/u);
-  assert.match(html, /VS Code 1\.128\.0/u);
+  assert.match(html, /VS Code 1\.129\.0/u);
   assert.match(html, /Agent mode/u);
   assert.match(html, /Model customization/u);
   assert.match(html, /Native thinking/u);
@@ -55,6 +55,25 @@ test("registers status bar and chat status surfaces", async () => {
   assert.equal(chatStatusItems.length, 1);
   assert.equal(chatStatusItems[0].title, "Locopi");
   assert.match(String(chatStatusItems[0].detail), /Inline completions/u);
+});
+
+test("denied Chat status proposal preserves the stable status bar", () => {
+  /** @type {TestStatusItem[]} */
+  const statusItems = [];
+  /** @type {string[]} */
+  const logs = [];
+  const vscode = createCommandApiStub({ statusItems, denyChatStatus: true });
+  const context = { subscriptions: [], secrets: { get: async () => {} } };
+
+  assert.doesNotThrow(() => registerLocopiCommands(
+    context,
+    /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)),
+    { logger: { info(message) { logs.push(message); }, debug() {}, error() {}, show() {}, dispose() {} } }
+  ));
+
+  assert.equal(statusItems.length, 1);
+  assert.equal(statusItems[0].command, LOCOPI_COMMANDS.status);
+  assert.ok(logs.some((message) => message.includes("native Chat status item is unavailable")));
 });
 
 test("status command opens dashboard webview", async () => {
@@ -198,7 +217,7 @@ function mockFetch(handler) {
 }
 
 /**
- * @param {{ statusItems?: TestStatusItem[], chatStatusItems?: TestChatStatusItem[], panels?: TestWebviewPanel[], updates?: { section: string, key: string, value: unknown }[] }} [options]
+ * @param {{ statusItems?: TestStatusItem[], chatStatusItems?: TestChatStatusItem[], panels?: TestWebviewPanel[], updates?: { section: string, key: string, value: unknown }[], denyChatStatus?: boolean }} [options]
  */
 function createCommandApiStub(options = {}) {
   const configuration = new Map();
@@ -258,6 +277,9 @@ function createCommandApiStub(options = {}) {
         return item;
       },
       createChatStatusItem() {
+        if (options.denyChatStatus) {
+          throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: chatStatusItem");
+        }
         const item = { title: "", description: "", detail: "", command: "", show() {}, dispose() {} };
         chatStatusItems.push(item);
         return item;

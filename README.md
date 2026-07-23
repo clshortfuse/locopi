@@ -31,7 +31,7 @@ The current implementation targets:
 
 ## Requirements
 
-- VS Code `^1.128.0` with the chat model provider and native Chat status proposal support used by this extension.
+- VS Code `^1.129.0` with the chat model provider and native Chat status proposal support used by this extension.
 - A running local model server such as LM Studio, llama.cpp, or Ollama.
 - Node.js `>=22` only if you build, test, or package Locopi from source.
 
@@ -52,7 +52,19 @@ To use local inline completions, run **Locopi: Show Inline Completion Options** 
 
 Run **Locopi: Show Status** to open the interactive dashboard. Changes made there are written to VS Code user settings. The replacement workbench captures only the latest source instructions and tool descriptions in extension-host memory; captured text is never written to settings, workspace storage, or SecretStorage.
 
+Locopi also exposes a standard editor status-bar item that opens this dashboard and a native Chat status item that reports endpoint health. Core commands register before these optional status surfaces, so a host status API failure does not make commands such as **Locopi: Show Status** unavailable.
+
+Locopi registers a fail-closed local-provider boundary before loading diagnostics or optional host features. Known Locopi model IDs remain routed through Locopi when optional activation or model discovery fails, preventing VS Code from silently substituting a non-local provider. Full-provider request errors still propagate to VS Code for its normal retry and error handling.
+
 Locopi follows Cocopi's VS Code host behavior wherever local backend capabilities permit. See the [Cocopi parity matrix](./docs/cocopi-parity.md) for aligned features, intentional backend differences, and remaining shared-host gaps.
+
+### Use Locopi in Agent Host sessions
+
+VS Code 1.129 can route Locopi's BYOK models into its built-in Copilot SDK harness when Agent Host and its BYOK-model bridge are enabled. VS Code owns the Agent Host process, protocol, and SDK runtime; Locopi continues to use its existing language-model provider and does not install or launch the Copilot SDK or CLI.
+
+The current bridge forwards text, tool definitions, tool calls, and tool results to Locopi. It does not preserve Locopi thinking or usage data parts, so standard VS Code Chat remains the fullest experience for streamed reasoning and endpoint-reported usage.
+
+Agent Host session-management tools reach Locopi through the ordinary tool-definition path, with VS Code owning execution, confirmation prompts, and safety limits. A message beginning with `!` is different: Agent Host intercepts and runs that terminal command locally before any model request, so the command is not sent to Locopi or the configured local endpoint.
 
 ## Setup: LM Studio
 
@@ -119,6 +131,7 @@ Optional llama.cpp notes:
 | --- | --- |
 | `Locopi: Manage` | Opens the compact Locopi management menu. |
 | `Locopi: Show Status` | Opens the interactive dashboard for endpoint state, feature gates, utility routing, settings, and instruction/tool-description replacements. |
+| `Locopi: Show Diagnostics` | Opens Locopi's redacted output channel for endpoint and activation diagnostics. |
 | `Locopi: Select Provider` | Chooses between OpenAI-compatible, LM Studio, Unsloth Studio, and Ollama providers. |
 | `Locopi: Select Model` | Fetches local models and stores the selected fallback model. |
 | `Locopi: Manage LM Studio Models` | Loads/unloads native model instances, starts downloads, and checks download jobs. |
@@ -187,6 +200,22 @@ npm run package:vsix
 ```
 
 The packaged extension is written to `out/locopi-<version>.vsix`.
+
+Run the packaged extension-host smoke test after packaging:
+
+```powershell
+npm run smoke:vsix
+```
+
+The smoke test downloads the exact `engines.vscode` release when needed, extracts the packaged VSIX, activates it in an isolated real extension host, and verifies that every contributed command is registered. Linux CI runs this step through Xvfb after full validation and packaging.
+
+Update the VS Code engine and vendored stable/proposed declarations together with:
+
+```powershell
+npm run vscode:engine -- 1.129.0
+```
+
+The updater accepts `latest` or an exact stable version and resolves the matching `release/<major>.<minor>` branch when Microsoft has published the release before creating its Git tag.
 
 ## Support
 
