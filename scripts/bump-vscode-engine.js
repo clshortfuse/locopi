@@ -40,7 +40,7 @@ async function resolveVersionArgument(value) {
     return versionArgument;
   }
 
-  throw new Error("Usage: npm run vscode:engine -- [latest|<vscode-version>], for example npm run vscode:engine -- 1.129.0");
+  throw new Error("Usage: npm run vscode:engine -- [latest|<vscode-version>], for example npm run vscode:engine -- 1.130.0");
 }
 
 async function resolveLatestStableVscodeVersion() {

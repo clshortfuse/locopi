@@ -14,7 +14,7 @@ test("status dashboard renders local provider state", () => {
   assert.match(html, /local-coder/u);
   assert.match(html, /Inline completions/u);
   assert.match(html, /Provider diagnostics/u);
-  assert.match(html, /VS Code 1\.129\.0/u);
+  assert.match(html, /VS Code 1\.130\.0/u);
   assert.match(html, /Agent mode/u);
   assert.match(html, /Model customization/u);
   assert.match(html, /Native thinking/u);

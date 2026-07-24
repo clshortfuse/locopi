@@ -26,7 +26,7 @@ Do **not** use settings like `locopi.lmStudio.baseUrl` or `locopi.lmStudio.apiKe
 
 ## Prerequisites
 
-- VS Code compatible with Locopi's `^1.129.0` engine requirement.
+- VS Code compatible with Locopi's `^1.130.0` engine requirement.
 - Locopi installed from this repository's packaged VSIX or a development checkout.
 - LM Studio installed from the official [LM Studio download page](https://lmstudio.ai/download).
 - A downloaded local model in LM Studio.

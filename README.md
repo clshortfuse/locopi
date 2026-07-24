@@ -31,7 +31,7 @@ The current implementation targets:
 
 ## Requirements
 
-- VS Code `^1.129.0` with the chat model provider and native Chat status proposal support used by this extension.
+- VS Code `^1.130.0` with the chat model provider and native Chat status proposal support used by this extension.
 - A running local model server such as LM Studio, llama.cpp, or Ollama.
 - Node.js `>=22` only if you build, test, or package Locopi from source.
 
@@ -60,7 +60,7 @@ Locopi follows Cocopi's VS Code host behavior wherever local backend capabilitie
 
 ### Use Locopi in Agent Host sessions
 
-VS Code 1.129 can route Locopi's BYOK models into its built-in Copilot SDK harness when Agent Host and its BYOK-model bridge are enabled. VS Code owns the Agent Host process, protocol, and SDK runtime; Locopi continues to use its existing language-model provider and does not install or launch the Copilot SDK or CLI.
+VS Code 1.130 can route Locopi's BYOK models into its built-in Copilot SDK harness when Agent Host and its BYOK-model bridge are enabled. VS Code owns the Agent Host process, protocol, and SDK runtime; Locopi continues to use its existing language-model provider and does not install or launch the Copilot SDK or CLI.
 
 The current bridge forwards text, tool definitions, tool calls, and tool results to Locopi. It does not preserve Locopi thinking or usage data parts, so standard VS Code Chat remains the fullest experience for streamed reasoning and endpoint-reported usage.
 
@@ -204,7 +204,7 @@ The packaged extension is written to `out/locopi-<version>.vsix`.
 Update the VS Code engine and vendored stable/proposed declarations together with:
 
 ```powershell
-npm run vscode:engine -- 1.129.0
+npm run vscode:engine -- 1.130.0
 ```
 
 The updater accepts `latest` or an exact stable version and resolves the matching `release/<major>.<minor>` branch when Microsoft has published the release before creating its Git tag.

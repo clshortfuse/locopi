@@ -16,7 +16,7 @@ Locopi uses Cocopi as its host-integration and robustness baseline. A Locopi fea
 | Inline completions | Aligned | Provider-specific model discovery remains local, while editor context controls and dashboard settings match the shared host behavior. |
 | Compaction and context diagnostics | Aligned | Uses model metadata when available and exposes the same fallback-strategy controls and feature-gate diagnostics. |
 | Native thinking and usage parts | Aligned when reported | Proposed thinking constructors are accessed and used inside guarded paths. Denied APIs are disabled for the request and fall back to markdown/text, while usage is forwarded when reported. |
-| Agent Host BYOK bridge | Aligned when enabled by VS Code 1.129 | Locopi advertises BYOK, tool-calling, and agent-mode metadata without a session-type restriction. VS Code owns the Agent Host/SDK process; its current bridge does not preserve Locopi thinking or usage data parts. |
+| Agent Host BYOK bridge | Aligned when enabled by VS Code 1.130 | Locopi advertises BYOK, tool-calling, and agent-mode metadata without a session-type restriction. VS Code owns the Agent Host/SDK process; its current bridge does not preserve Locopi thinking or usage data parts. |
 | Packaging, generated declarations, package checks, and coverage | Aligned and hardened | Validation compares generated declarations byte-for-byte, inspects the actual npm file list, excludes development-only VS Code declarations, enforces raised coverage gates on Linux and Windows, and keeps the engine updater consistent with manifest checks. VSIX packaging uses a pinned local CLI. |
 
 ## Host parity gates

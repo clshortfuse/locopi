@@ -27,7 +27,7 @@
   "main": "./extension.js",
   "types": "./types/extension.d.ts",
   "engines": {
-    "vscode": "^1.129.0"
+    "vscode": "^1.130.0"
   },
   "enabledApiProposals": [
     "chatStatusItem",
