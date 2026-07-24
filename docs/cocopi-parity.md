@@ -6,7 +6,7 @@ Locopi uses Cocopi as its host-integration and robustness baseline. A Locopi fea
 
 | Area | Locopi status | Notes |
 | --- | --- | --- |
-| VS Code language model provider and `@locopi` participant | Aligned | Both surfaces use the same Locopi request configuration, tool bridge, replay repair, cancellation, thinking progress, and empty-response handling. |
+| VS Code language model provider and `@locopi` participant | Aligned and hardened | Both surfaces use the same request configuration, strict tool bridge, terminal cancellation, explicit stream failures, terminal `task_complete`, versioned replay repair, hidden-progress filtering, and empty-response handling. |
 | Agent tools and schema normalization | Aligned | Tool descriptions can be rewritten before conversion; unsupported schema metadata and nullable optional arguments are repaired for local validators. |
 | Instruction handling | Aligned | Source instructions and tool descriptions use regex replacement maps, built-in overrides, placement controls, and in-memory previews. |
 | Status dashboard | Aligned | Script-enabled dynamic webview with endpoint state, model catalog, feature gates, embedded settings, conversation context, utility routing, and replacement workbench. |
@@ -17,7 +17,7 @@ Locopi uses Cocopi as its host-integration and robustness baseline. A Locopi fea
 | Compaction and context diagnostics | Aligned | Uses model metadata when available and exposes the same fallback-strategy controls and feature-gate diagnostics. |
 | Native thinking and usage parts | Aligned when reported | Proposed thinking constructors are accessed and used inside guarded paths. Denied APIs are disabled for the request and fall back to markdown/text, while usage is forwarded when reported. |
 | Agent Host BYOK bridge | Aligned when enabled by VS Code 1.129 | Locopi advertises BYOK, tool-calling, and agent-mode metadata without a session-type restriction. VS Code owns the Agent Host/SDK process; its current bridge does not preserve Locopi thinking or usage data parts. |
-| Packaging, generated declarations, package checks, and coverage | Aligned | New runtime assets and declarations are package invariants. Offline validation includes coverage gates, and the engine updater handles stable releases whose Git tag is not available yet. |
+| Packaging, generated declarations, package checks, and coverage | Aligned and hardened | Validation compares generated declarations byte-for-byte, inspects the actual npm file list, excludes development-only VS Code declarations, enforces raised coverage gates on Linux and Windows, and keeps the engine updater consistent with manifest checks. VSIX packaging uses a pinned local CLI. |
 
 ## Host parity gates
 
@@ -25,7 +25,7 @@ Locopi checks shared VS Code behavior at multiple levels instead of relying on m
 
 1. `test/extension-activation.test.js` uses strict, non-extensible proposed API objects and verifies every host surface. It also proves that diagnostics, commands, inline completions, participant registration, and denied proposed status APIs cannot displace the already-registered language-model provider.
 2. `npm run check` validates production, test, and release-script JavaScript against the vendored VS Code declarations.
-3. `npm run validate` enforces type checking, linting, package invariants, generated declarations, and coverage thresholds.
+3. `npm run validate` enforces type checking, linting, declaration freshness, manifest and actual package-content invariants, and coverage thresholds.
 4. `npm run vscode:engine -- <version>` updates the engine, lockfile, and vendored stable/proposed declarations together, using the matching release branch when an exact stable tag is temporarily unavailable.
 
 ## Intentional backend differences
