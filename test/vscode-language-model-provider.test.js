@@ -408,6 +408,100 @@ test("language-model provider completes from terminal task_complete replay", asy
   }
 });
 
+test("language-model provider acknowledges an already visible task_complete summary", async () => {
+  let requests = 0;
+  const restore = mockFetch(async () => {
+    requests += 1;
+    return Response.json({ choices: [{ message: { content: "unexpected" } }] });
+  });
+
+  try {
+    const vscode = createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" });
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+    const progress = fakeProgress();
+    const messages = [
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.User,
+        name: undefined,
+        content: [new vscode.LanguageModelTextPart("Finish the task.")]
+      }),
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.Assistant,
+        name: undefined,
+        content: [
+          new vscode.LanguageModelTextPart("Implemented and verified."),
+          new vscode.LanguageModelToolCallPart("call-complete", "task_complete", { summary: "Implemented and verified." })
+        ]
+      }),
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.User,
+        name: undefined,
+        content: [{ callId: "call-complete", content: [] }]
+      })
+    ];
+
+    await provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model" }),
+      messages,
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({}),
+      progress,
+      cancellationToken()
+    );
+
+    assert.equal(requests, 0);
+    assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), ["Task completed."]);
+  } finally {
+    restore();
+  }
+});
+
+test("language-model provider acknowledges summaryless task completion after visible output", async () => {
+  let requests = 0;
+  const restore = mockFetch(async () => {
+    requests += 1;
+    return Response.json({ choices: [{ message: { content: "unexpected" } }] });
+  });
+
+  try {
+    const vscode = createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" });
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+    const progress = fakeProgress();
+    const messages = [
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.User,
+        name: undefined,
+        content: [new vscode.LanguageModelTextPart("Finish the task.")]
+      }),
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.Assistant,
+        name: undefined,
+        content: [
+          new vscode.LanguageModelTextPart("The requested changes are implemented and validated."),
+          new vscode.LanguageModelToolCallPart("call-complete", "task_complete", {})
+        ]
+      }),
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.User,
+        name: undefined,
+        content: [{ callId: "call-complete", content: [] }]
+      })
+    ];
+
+    await provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model" }),
+      messages,
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({}),
+      progress,
+      cancellationToken()
+    );
+
+    assert.equal(requests, 0);
+    assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), ["Task completed."]);
+  } finally {
+    restore();
+  }
+});
+
 test("rewrites VS Code tool descriptions before local requests", async () => {
   /** @type {Record<string, unknown> | undefined} */
   let requestBody;
