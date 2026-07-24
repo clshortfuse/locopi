@@ -76,6 +76,29 @@ test("denied Chat status proposal preserves the stable status bar", () => {
   assert.ok(logs.some((message) => message.includes("native Chat status item is unavailable")));
 });
 
+test("denied Chat status proposal getter preserves the stable status bar", () => {
+  /** @type {TestStatusItem[]} */
+  const statusItems = [];
+  /** @type {string[]} */
+  const logs = [];
+  const vscode = createCommandApiStub({ statusItems });
+  Object.defineProperty(vscode.window, "createChatStatusItem", {
+    get() {
+      throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: chatStatusItem");
+    }
+  });
+  const context = { subscriptions: [], secrets: { get: async () => {} } };
+
+  assert.doesNotThrow(() => registerLocopiCommands(
+    context,
+    /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)),
+    { logger: { info(message) { logs.push(message); }, debug() {}, error() {}, show() {}, dispose() {} } }
+  ));
+
+  assert.equal(statusItems.length, 1);
+  assert.ok(logs.some((message) => message.includes("native Chat status item is unavailable")));
+});
+
 test("status command opens dashboard webview", async () => {
   /** @type {TestWebviewPanel[]} */
   const panels = [];

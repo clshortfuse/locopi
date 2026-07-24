@@ -38,6 +38,18 @@ test("formats friendly Locopi errors", () => {
   const wrapped = localErrorForLanguageModel("boom");
   assert.equal(wrapped.message, "Locopi request failed: boom");
   assert.equal(wrapped.cause, "boom");
+
+  const LanguageModelError = {
+    Blocked: (/** @type {string} */ message) => Object.assign(new Error(message), { code: "Blocked" }),
+    NoPermissions: (/** @type {string} */ message) => Object.assign(new Error(message), { code: "NoPermissions" }),
+    NotFound: (/** @type {string} */ message) => Object.assign(new Error(message), { code: "NotFound" })
+  };
+  assert.equal(localErrorForLanguageModel(new Error("HTTP 401 Unauthorized"), undefined, /** @type {never} */ ({ LanguageModelError })).code, "NoPermissions");
+  assert.equal(localErrorForLanguageModel(new Error("HTTP 404 Not Found"), undefined, /** @type {never} */ ({ LanguageModelError })).code, "NotFound");
+  assert.equal(localErrorForLanguageModel(new Error("HTTP 429 Too Many Requests"), undefined, /** @type {never} */ ({ LanguageModelError })).code, "Blocked");
+  const cancelled = new AbortController();
+  cancelled.abort();
+  assert.equal(localErrorForLanguageModel(new Error("aborted"), cancelled.signal, /** @type {never} */ ({ LanguageModelError })).code, "Blocked");
 });
 
 test("writes diagnostics at configured debug levels", () => {
@@ -209,15 +221,46 @@ test("redacts secrets in output channel logger", () => {
       }
     }
   });
-  logger.error("failed", { Authorization: "Bearer secret", apiKey: "secret" });
-  assert.match(lines.join("\n"), /Bearer \[redacted\]/u);
-  assert.match(lines.join("\n"), /"apiKey": "\[redacted\]"/u);
+  const jwt = "eyJheader.payload.signature";
+  logger.info("apiKey=info-secret token=info-token");
+  logger.debug(`url=https://localhost/?session=session-secret&api_key=query-secret jwt=${jwt}`);
+  logger.error("Authorization: Bearer message-secret", { Authorization: "Bearer object-secret", apiKey: "object-secret", refresh_token: "refresh-secret" });
+  const output = lines.join("\n");
+  for (const secret of ["info-secret", "info-token", "session-secret", "query-secret", jwt, "message-secret", "object-secret", "refresh-secret"]) {
+    assert.doesNotMatch(output, new RegExp(secret, "u"));
+  }
+  assert.match(output, /Authorization: \[redacted\]/u);
+  assert.match(output, /"apiKey": "\[redacted\]"/u);
+});
+
+test("omits oversized payload diagnostics", () => {
+  const { entries, logger } = memoryLogger();
+  const largeText = "x".repeat(30_000);
+  logLocopiRequestDiagnostics(logger, "payloads", [{ role: "user", content: largeText }], {
+    source: "language-model",
+    provider: "openai-compatible",
+    model: "local model",
+    baseUrl: "http://localhost:1234/v1",
+    endpoint: "chat-completions",
+    instructionsMode: "replace"
+  });
+  const output = entries.map((entry) => entry.message).join("\n");
+  assert.match(output, /reason=payload-size-limit/u);
+  assert.doesNotMatch(output, new RegExp("x".repeat(1000), "u"));
 });
 
 test("handles HTTP response helpers", async () => {
   await assertOkResponse(new Response("ok", { status: 200 }));
   await assert.rejects(assertOkResponse(new Response("not found", { status: 404, statusText: "Not Found" })), /HTTP 404 Not Found: not found/u);
   assert.deepEqual(await readJsonResponse(Response.json({ ok: true })), { ok: true });
+
+  const secretDetail = JSON.stringify({ authorization: "Bearer response-secret", refresh_token: "refresh-secret", url: "https://localhost/?api_key=query-secret" });
+  await assert.rejects(assertOkResponse(new Response(secretDetail, { status: 500, statusText: "Failure" })), (error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    assert.doesNotMatch(message, /response-secret|refresh-secret|query-secret/u);
+    assert.match(message, /\[redacted\]/u);
+    return true;
+  });
 });
 
 test("bridges idle timeout and parent abort signals", () => {
