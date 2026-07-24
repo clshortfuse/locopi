@@ -48,6 +48,22 @@ function createVscodeApi(values = {}) {
       this.mimeType = mimeType;
     }
   }
+  class LanguageModelError extends Error {
+    /**
+     * @param {string} message
+     * @param {string} code
+     */
+    constructor(message, code) {
+      super(message);
+      this.code = code;
+    }
+    /** @param {string} [message] */
+    static Blocked(message = "") { return new LanguageModelError(message, "Blocked"); }
+    /** @param {string} [message] */
+    static NoPermissions(message = "") { return new LanguageModelError(message, "NoPermissions"); }
+    /** @param {string} [message] */
+    static NotFound(message = "") { return new LanguageModelError(message, "NotFound"); }
+  }
 
   const vscode = {
     languageModelProvider: /** @type {import("vscode").LanguageModelChatProvider | undefined} */ (undefined),
@@ -60,6 +76,7 @@ function createVscodeApi(values = {}) {
     LanguageModelTextPart,
     LanguageModelToolCallPart,
     LanguageModelDataPart,
+    LanguageModelError,
     LanguageModelChatMessageRole: { Assistant: 2, User: 1 },
     LanguageModelChatToolMode: { Auto: 1, Required: 2 },
     Uri: { parse: (/** @type {string} */ value) => ({ value }) },
@@ -325,6 +342,72 @@ test("applies persisted model configuration to local requests", async () => {
   }
 });
 
+test("language-model provider rejects cancellation without empty-response output", async () => {
+  let requests = 0;
+  const restore = mockFetch(async () => {
+    requests += 1;
+    return Response.json({ choices: [{ message: { content: "unexpected" } }] });
+  });
+
+  try {
+    const vscode = createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" });
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+    const progress = fakeProgress();
+
+    await assert.rejects(async () => provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model" }),
+      [],
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({}),
+      progress,
+      cancellationToken(true)
+    ), /Locopi request was cancelled/u);
+
+    assert.equal(requests, 0);
+    assert.deepEqual(progress.parts, []);
+  } finally {
+    restore();
+  }
+});
+
+test("language-model provider completes from terminal task_complete replay", async () => {
+  let requests = 0;
+  const restore = mockFetch(async () => {
+    requests += 1;
+    return Response.json({ choices: [{ message: { content: "unexpected" } }] });
+  });
+
+  try {
+    const vscode = createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" });
+    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+    const progress = fakeProgress();
+    const messages = [
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.Assistant,
+        name: undefined,
+        content: [new vscode.LanguageModelToolCallPart("call-complete", "task_complete", { summary: "Implemented and verified." })]
+      }),
+      /** @type {import("vscode").LanguageModelChatRequestMessage} */ ({
+        role: vscode.LanguageModelChatMessageRole.User,
+        name: undefined,
+        content: [{ callId: "call-complete", content: [] }]
+      })
+    ];
+
+    await provider.provideLanguageModelChatResponse(
+      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model" }),
+      messages,
+      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ ({}),
+      progress,
+      cancellationToken()
+    );
+
+    assert.equal(requests, 0);
+    assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), ["Implemented and verified."]);
+  } finally {
+    restore();
+  }
+});
+
 test("rewrites VS Code tool descriptions before local requests", async () => {
   /** @type {Record<string, unknown> | undefined} */
   let requestBody;
@@ -458,6 +541,12 @@ for (const denialPoint of ["property access", "construction"]) {
         "\n\n</details>\n\n",
         "answer"
       ]);
+      assert.deepEqual(progress.parts.map((part) => /** @type {{ metadata?: unknown }} */ (part).metadata), [
+        { locopi_hidden_progress: "reasoning" },
+        { locopi_hidden_progress: "reasoning" },
+        { locopi_hidden_progress: "reasoning" },
+        undefined
+      ]);
       assert.ok(logs.some((message) => message.includes("using text fallback") && message.includes("CANNOT use API proposal: languageModelThinkingPart")));
     } finally {
       restore();
@@ -486,9 +575,10 @@ function fakeProgress() {
   };
 }
 
-function cancellationToken() {
+/** @param {boolean} [requested] */
+function cancellationToken(requested = false) {
   return /** @type {import("vscode").CancellationToken} */ ({
-    isCancellationRequested: false,
+    isCancellationRequested: requested,
     onCancellationRequested() {
       return { dispose() {} };
     }

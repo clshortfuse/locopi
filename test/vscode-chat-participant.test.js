@@ -114,9 +114,34 @@ test("uses configured model for chat participant requests when requested", () =>
   assert.equal(chatParticipantModelForRequest(/** @type {import("vscode").ChatRequest} */ (selectedRequest), configuration), "configured-model");
 });
 
+test("chat participant rejects a blank prompt without contacting the endpoint", async () => {
+  let requests = 0;
+  const restore = mockFetch(async () => {
+    requests += 1;
+    return Response.json({});
+  });
+  try {
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (testVscodeApi({}))));
+    /** @type {string[]} */
+    const markdown = [];
+    const result = await handler(
+      /** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({ prompt: "   ", references: [], toolReferences: [] })),
+      /** @type {import("vscode").ChatContext} */ ({ history: [] }),
+      /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({ markdown(/** @type {string | import("vscode").MarkdownString} */ value) { markdown.push(String(value)); } })),
+      cancellationToken()
+    );
+    assert.equal(requests, 0);
+    assert.deepEqual(markdown, ["Send a prompt to Locopi."]);
+    assert.deepEqual(result, {});
+  } finally {
+    restore();
+  }
+});
+
 test("chat participant executes selected VS Code tools and streams follow-up text", async () => {
   /** @type {unknown[]} */
   const bodies = [];
+  const expectedToolOutput = "file contents\n\n{\"ok\":true}\n\n{\"count\":1}\n\n[image/png data, 3 bytes]\n\n[application/pdf data]";
   const restore = mockFetch(async (url, init) => {
     if (url === "http://localhost:1234/v1/models") {
       return Response.json({ data: [{ id: "chat-model" }] });
@@ -139,7 +164,7 @@ test("chat participant executes selected VS Code tools and streams follow-up tex
     }
     assert.equal(body.tool_choice, "auto");
     assert.deepEqual(body.messages.at(-2), { role: "assistant", content: "", tool_calls: [{ id: "call-1", type: "function", function: { name: "read_file", arguments: "{\"filePath\":\"test.js\"}" } }] });
-    assert.deepEqual(body.messages.at(-1), { role: "tool", tool_call_id: "call-1", content: "file contents" });
+    assert.deepEqual(body.messages.at(-1), { role: "tool", tool_call_id: "call-1", content: expectedToolOutput });
     return Response.json({ choices: [{ message: { content: "final answer" } }] });
   });
 
@@ -163,7 +188,13 @@ test("chat participant executes selected VS Code tools and streams follow-up tex
          */
         async invokeTool(name, options) {
           invocations.push({ name, input: options.input, token: options.toolInvocationToken });
-          return { content: [{ value: "file contents" }] };
+          return { content: [
+            { value: "file contents" },
+            { value: { ok: true } },
+            { mimeType: "application/json; charset=utf-8", data: new TextEncoder().encode("{\"count\":1}") },
+            { mimeType: "image/png", data: new Uint8Array([1, 2, 3]) },
+            { mimeType: "application/pdf", data: undefined }
+          ] };
         }
       },
       LanguageModelTextPart: class {},
@@ -187,7 +218,7 @@ test("chat participant executes selected VS Code tools and streams follow-up tex
       toolReferences: [{ name: "read_file" }],
       toolInvocationToken: "tool-token"
     })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ ({
-      markdown(value) { markdown.push(String(value)); },
+      markdown(/** @type {string | import("vscode").MarkdownString} */ value) { markdown.push(String(value)); },
       progress(value) { progress.push(value); }
     }), cancellationToken());
 
@@ -195,10 +226,76 @@ test("chat participant executes selected VS Code tools and streams follow-up tex
     assert.deepEqual(progress, ["Running read_file."]);
     assert.deepEqual(markdown, ["final answer"]);
     assert.equal(bodies.length, 2);
-    assert.deepEqual(result?.metadata?.locopiReplay, [
-      { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: { filePath: "test.js" } }] },
-      { role: "tool", toolCallId: "call-1", content: "file contents" }
-    ]);
+    assert.deepEqual(result?.metadata?.locopiReplay, {
+      version: 1,
+      visibleAssistantText: "final answer",
+      messages: [
+        { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: { filePath: "test.js" } }] },
+        { role: "tool", toolCallId: "call-1", content: expectedToolOutput }
+      ]
+    });
+  } finally {
+    restore();
+  }
+});
+
+test("chat participant treats task_complete as terminal", async () => {
+  /** @type {unknown[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return Response.json({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/chat/completions");
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: "call-complete",
+            type: "function",
+            function: { name: "task_complete", arguments: "{\"summary\":\"Implemented and verified.\"}" }
+          }]
+        }
+      }]
+    });
+  });
+
+  try {
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (testVscodeApi({
+      provider: LOCOPI_PROVIDERS.openaiCompatible,
+      baseUrl: "http://localhost:1234/v1",
+      openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.chatCompletions,
+      endpointDiscovery: [LOCOPI_PROVIDERS.openaiCompatible],
+      model: "chat-model"
+    }, {
+      tools: [{ name: "task_complete", description: "Complete the task", inputSchema: { type: "object", properties: { summary: { type: "string" } } } }],
+      async invokeTool() {
+        return { content: [] };
+      }
+    }))));
+    /** @type {string[]} */
+    const markdown = [];
+    const result = await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+      prompt: "Finish",
+      references: [],
+      model: { vendor: "locopi", id: "chat-model" },
+      toolReferences: [{ name: "task_complete" }]
+    })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      markdown(/** @type {string | import("vscode").MarkdownString} */ value) { markdown.push(String(value)); },
+      progress() {}
+    })), cancellationToken());
+
+    assert.equal(bodies.length, 1);
+    assert.deepEqual(markdown, ["Implemented and verified."]);
+    assert.deepEqual(result?.metadata?.locopiReplay, {
+      version: 1,
+      visibleAssistantText: "Implemented and verified.",
+      messages: [
+        { role: "assistant", content: "", toolCalls: [{ callId: "call-complete", name: "task_complete", input: { summary: "Implemented and verified." } }] },
+        { role: "tool", toolCallId: "call-complete", content: "" }
+      ]
+    });
   } finally {
     restore();
   }
@@ -241,8 +338,8 @@ test("chat participant renders reasoning as thinking progress", async () => {
 
     assert.deepEqual(markdown, ["answer"]);
     assert.deepEqual(pushed.map((part) => ({ value: part.value, metadata: part.metadata })), [
-      { value: "considering", metadata: undefined },
-      { value: "", metadata: { vscode_reasoning_done: true } }
+      { value: "considering", metadata: { locopi_hidden_progress: "reasoning" } },
+      { value: "", metadata: { locopi_hidden_progress: "reasoning", vscode_reasoning_done: true } }
     ]);
   } finally {
     restore();
@@ -285,7 +382,7 @@ for (const denialPoint of ["property access", "construction"]) {
       /** @type {string[]} */
       const progress = [];
 
-      await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({ prompt: "Think", references: [], model: { vendor: "locopi", id: "chat-model" }, toolReferences: [] })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      const result = await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({ prompt: "Think", references: [], model: { vendor: "locopi", id: "chat-model" }, toolReferences: [] })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
         markdown(/** @type {string | import("vscode").MarkdownString} */ value) { markdown.push(String(value)); },
         progress(/** @type {string} */ value) { progress.push(value); },
         push() {}
@@ -293,6 +390,7 @@ for (const denialPoint of ["property access", "construction"]) {
 
       assert.deepEqual(markdown, ["considering", "answer"]);
       assert.deepEqual(progress, []);
+      assert.deepEqual(result?.metadata?.locopiReplay, { version: 1, visibleAssistantText: "answer", messages: [] });
       assert.ok(logs.some((message) => message.includes("using markdown fallback") && message.includes("CANNOT use API proposal: languageModelThinkingPart")));
     } finally {
       restore();
@@ -348,6 +446,7 @@ test("chat participant continues stateful LM Studio native responses", async () 
     assert.equal(requestBody?.input, "Continue");
     assert.deepEqual(markdown, ["continued"]);
     assert.deepEqual(result?.metadata?.locopiServerState, {
+      version: 1,
       provider: LOCOPI_PROVIDERS.lmstudioRest,
       baseUrl: "http://localhost:1234",
       model: "chat-model",
@@ -390,6 +489,39 @@ test("chat participant surfaces empty local responses", async () => {
     }), cancellationToken());
 
     assert.deepEqual(markdown, ["The local model returned an empty response."]);
+  } finally {
+    restore();
+  }
+});
+
+test("chat participant reports cancellation without an empty-response fallback", async () => {
+  let requests = 0;
+  const restore = mockFetch(async () => {
+    requests += 1;
+    return Response.json({ choices: [{ message: { content: "unexpected" } }] });
+  });
+
+  try {
+    const handler = createLocopiChatRequestHandler({ secrets: { async get() {} } }, /** @type {Parameters<typeof createLocopiChatRequestHandler>[1]} */ (/** @type {unknown} */ (testVscodeApi({
+      provider: LOCOPI_PROVIDERS.openaiCompatible,
+      baseUrl: "http://localhost:1234/v1",
+      model: "chat-model"
+    }))));
+    /** @type {string[]} */
+    const markdown = [];
+
+    await handler(/** @type {import("vscode").ChatRequest} */ (/** @type {unknown} */ ({
+      prompt: "Cancel",
+      references: [],
+      model: { vendor: "locopi", id: "chat-model" },
+      toolReferences: []
+    })), /** @type {import("vscode").ChatContext} */ ({ history: [] }), /** @type {import("vscode").ChatResponseStream} */ (/** @type {unknown} */ ({
+      markdown(/** @type {string | import("vscode").MarkdownString} */ value) { markdown.push(String(value)); },
+      progress() {}
+    })), cancellationToken(true));
+
+    assert.equal(requests, 0);
+    assert.deepEqual(markdown, ["Locopi request was cancelled."]);
   } finally {
     restore();
   }
@@ -456,9 +588,10 @@ function mockFetch(handler) {
   };
 }
 
-function cancellationToken() {
+/** @param {boolean} [requested] */
+function cancellationToken(requested = false) {
   return /** @type {import("vscode").CancellationToken} */ ({
-    isCancellationRequested: false,
+    isCancellationRequested: requested,
     onCancellationRequested() {
       return { dispose() {} };
     }
