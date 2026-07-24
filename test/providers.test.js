@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { EMPTY_LOCAL_RESPONSE_AFTER_TOOL_TEXT, localMessageImages, localMessagesFromChatContext, localMessagesFromVscodeLanguageModelMessages, messagesToTranscript, repairLocalToolReplay, sourceInstructionsFromVscodeLanguageModelMessages, splitSystemMessages } from "../lib/local-api/chat-messages.js";
+import { createLocopiChatReplayMetadata, EMPTY_LOCAL_RESPONSE_AFTER_TOOL_TEXT, localMessageImages, localMessagesFromChatContext, localMessagesFromVscodeLanguageModelMessages, messagesToTranscript, repairLocalToolReplay, sourceInstructionsFromVscodeLanguageModelMessages, splitSystemMessages } from "../lib/local-api/chat-messages.js";
 import { downloadLmStudioRestModel, getLmStudioRestModelDownloadStatus, listLmStudioRestModels, lmStudioRestEventDelta, loadLmStudioRestModel, streamLmStudioRestChatParts, unloadLmStudioRestModel } from "../lib/local-api/lmstudio-rest.js";
 import { listOllamaModels, ollamaChatDelta, streamOllamaChat } from "../lib/local-api/ollama.js";
 import { inferenceProtocolOrder, listLocalModels, lmStudioRestDiscoveryBaseUrls, ollamaDiscoveryBaseUrls, openAICompatibleDiscoveryBaseUrls, streamLocalChatParts } from "../lib/local-api/client.js";
@@ -48,6 +48,8 @@ test("extracts local usage cache summaries", () => {
     usageKeys: ["completion_tokens", "prompt_tokens", "prompt_tokens_details", "total_tokens"],
     cacheFields: []
   });
+
+  assert.equal(readLocalUsageSummary({ response: { usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } } })?.totalTokens, 5);
 });
 
 test("extracts OpenAI Responses deltas", () => {
@@ -354,6 +356,37 @@ test("does not duplicate tool results as user messages", () => {
   ]);
 });
 
+test("preserves JSON-like and binary tool results in language model replay", () => {
+  const messages = [
+    { role: 2, name: undefined, content: [{ callId: "call-1", name: "inspect", input: {} }] },
+    { role: 1, name: undefined, content: [{ callId: "call-1", content: [
+      { value: { ok: true } },
+      { mimeType: "application/problem+json; charset=utf-8", data: new TextEncoder().encode("{\"detail\":\"bad\"}") },
+      { mimeType: "image/png", data: new Uint8Array([1, 2, 3]) },
+      { mimeType: "application/pdf" }
+    ] }] }
+  ];
+  assert.deepEqual(localMessagesFromVscodeLanguageModelMessages(/** @type {import("vscode").LanguageModelChatRequestMessage[]} */ (messages), VSCODE_STUB), [
+    { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "inspect", input: {} }] },
+    { role: "tool", toolCallId: "call-1", content: "{\"ok\":true}\n\n{\"detail\":\"bad\"}\n\n[image/png data, 3 bytes]\n\n[application/pdf data]" }
+  ]);
+});
+
+test("omits explicitly hidden language model progress from assistant replay", () => {
+  const messages = [{
+    role: 2,
+    name: undefined,
+    content: [
+      { value: "private reasoning", metadata: { locopi_hidden_progress: "reasoning" } },
+      { value: "tool still running", metadata: { locopi_hidden_progress: "tool-progress" } },
+      { value: "visible answer" }
+    ]
+  }];
+  assert.deepEqual(localMessagesFromVscodeLanguageModelMessages(/** @type {import("vscode").LanguageModelChatRequestMessage[]} */ (messages), VSCODE_STUB), [
+    { role: "assistant", content: "visible answer" }
+  ]);
+});
+
 test("drops Locopi empty response fallback from language model replay", () => {
   const messages = [
     { role: 2, name: undefined, content: [{ value: `${EMPTY_LOCAL_RESPONSE_AFTER_TOOL_TEXT}\n\nThe following files were successfully edited: test.js` }] },
@@ -399,6 +432,57 @@ test("restores validated chat participant tool replay metadata", () => {
     { role: "assistant", content: "Done" },
     { role: "user", content: "Continue" }
   ]);
+});
+
+test("uses versioned authoritative visible chat replay and rejects future versions", () => {
+  const versioned = localMessagesFromChatContext(/** @type {import("vscode").ChatContext} */ (/** @type {unknown} */ ({ history: [{
+    response: [
+      { value: { value: "private reasoning", metadata: { locopi_hidden_progress: "reasoning" } } },
+      { value: { value: "host-rendered answer" } }
+    ],
+    result: { metadata: { locopiReplay: {
+      version: 1,
+      visibleAssistantText: "authoritative answer",
+      messages: [
+        { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: {} }] },
+        { role: "tool", toolCallId: "call-1", content: "contents" }
+      ]
+    } } }
+  }] })), "Continue");
+  assert.deepEqual(versioned, [
+    { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: {} }] },
+    { role: "tool", toolCallId: "call-1", content: "contents" },
+    { role: "assistant", content: "authoritative answer" },
+    { role: "user", content: "Continue" }
+  ]);
+
+  const future = localMessagesFromChatContext(/** @type {import("vscode").ChatContext} */ (/** @type {unknown} */ ({ history: [{
+    response: [{ value: { value: "visible fallback" } }],
+    result: { metadata: { locopiReplay: { version: 99, visibleAssistantText: "must not replay", messages: [] } } }
+  }] })), "");
+  assert.deepEqual(future, [{ role: "assistant", content: "visible fallback" }]);
+});
+
+test("bounds versioned replay by UTF-8 bytes without splitting tool exchanges", () => {
+  /** @type {import("../lib/local-api/chat-messages.js").LocalChatMessage[]} */
+  const messages = [];
+  for (let index = 0; index < 100; index += 1) {
+    messages.push(
+      { role: "assistant", content: "", toolCalls: [{ callId: `call-${index}`, name: "read_file", input: { index } }] },
+      { role: "tool", toolCallId: `call-${index}`, content: `result-${index}:${"x".repeat(10_000)}` }
+    );
+  }
+  const replay = createLocopiChatReplayMetadata(messages, "😀".repeat(100_000));
+  assert.ok(new TextEncoder().encode(JSON.stringify(replay)).byteLength <= 256 * 1024);
+  assert.equal(replay.version, 1);
+  assert.equal(replay.messages.at(-1)?.toolCallId, "call-99");
+  assert.ok(replay.messages.length > 0);
+  assert.equal(replay.messages.length % 2, 0);
+  for (let index = 0; index < replay.messages.length; index += 2) {
+    assert.equal(replay.messages[index]?.role, "assistant");
+    assert.equal(replay.messages[index + 1]?.role, "tool");
+    assert.equal(replay.messages[index]?.toolCalls?.[0]?.callId, replay.messages[index + 1]?.toolCallId);
+  }
 });
 
 test("keeps VS Code compaction summaries in language model replay", () => {
@@ -489,6 +573,19 @@ test("repairs orphaned tool replay entries", () => {
     { role: "assistant", content: "", toolCalls: [{ callId: "kept", name: "read_file", input: {} }] },
     { role: "tool", toolCallId: "kept", content: "file contents" },
     { role: "user", content: "next prompt" }
+  ]);
+});
+
+test("repairs interleaved and duplicate tool replay globally", () => {
+  assert.deepEqual(repairLocalToolReplay([
+    { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: {} }, { callId: "call-1", name: "duplicate", input: {} }] },
+    { role: "assistant", content: "interleaved progress" },
+    { role: "tool", toolCallId: "call-1", content: "contents" },
+    { role: "tool", toolCallId: "call-1", content: "duplicate output" }
+  ]), [
+    { role: "assistant", content: "", toolCalls: [{ callId: "call-1", name: "read_file", input: {} }] },
+    { role: "tool", toolCallId: "call-1", content: "contents" },
+    { role: "assistant", content: "interleaved progress" }
   ]);
 });
 
@@ -1301,6 +1398,161 @@ test("streams OpenAI-compatible responses tool calls", async () => {
   }
 });
 
+test("recovers completed-only OpenAI-compatible response payloads", async () => {
+  const completed = {
+    type: "response.completed",
+    response: {
+      status: "completed",
+      output: [
+        { type: "reasoning", summary: [{ type: "summary_text", text: "considered" }] },
+        { type: "message", content: [{ type: "output_text", text: "finished" }] },
+        { type: "function_call", id: "fc-1", call_id: "call-1", name: "read_file", arguments: "{\"filePath\":\"test.js\"}" }
+      ],
+      usage: { input_tokens: 4, output_tokens: 3, total_tokens: 7 }
+    }
+  };
+  const restore = mockFetch(async (url) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return jsonResponse({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/responses");
+    return sseResponse(`data: ${JSON.stringify(completed)}\n\n`);
+  });
+
+  try {
+    const parts = [];
+    for await (const part of streamLocalChatParts({
+      apiKey: undefined,
+      configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1", openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses })
+    }, [{ role: "user", content: "Finish." }], "chat-model", {
+      tools: [{ name: "read_file", description: "Read a file", inputSchema: { type: "object", properties: {} } }]
+    })) {
+      parts.push(part);
+    }
+
+    assert.deepEqual(parts.filter((part) => part.type !== "usage"), [
+      { type: "reasoning", text: "considered" },
+      { type: "text", text: "finished" },
+      { type: "toolCall", callId: "call-1", name: "read_file", input: { filePath: "test.js" } }
+    ]);
+    assert.equal(parts.find((part) => part.type === "usage")?.usage.totalTokens, 7);
+  } finally {
+    restore();
+  }
+});
+
+test("recovers missing completed OpenAI-compatible tool calls per call ID", async () => {
+  const events = [
+    {
+      type: "response.output_item.done",
+      item: { type: "function_call", id: "fc-1", call_id: "call-1", name: "read_file", arguments: "{\"filePath\":\"first.js\"}" }
+    },
+    {
+      type: "response.completed",
+      response: {
+        status: "completed",
+        output: [
+          { type: "function_call", id: "fc-1", call_id: "call-1", name: "read_file", arguments: "{\"filePath\":\"first.js\"}" },
+          { type: "function_call", id: "fc-2", call_id: "call-2", name: "read_file", arguments: "{\"filePath\":\"second.js\"}" }
+        ]
+      }
+    }
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+  const restore = mockFetch(async (url) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return jsonResponse({ data: [{ id: "chat-model" }] });
+    }
+    return sseResponse(events);
+  });
+  try {
+    const parts = [];
+    for await (const part of streamLocalChatParts({
+      apiKey: undefined,
+      configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1", openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses })
+    }, [{ role: "user", content: "Read both files." }], "chat-model", {
+      tools: [{ name: "read_file", description: "Read a file", inputSchema: { type: "object", properties: {} } }]
+    })) {
+      parts.push(part);
+    }
+
+    assert.deepEqual(parts, [
+      { type: "toolCall", callId: "call-1", name: "read_file", input: { filePath: "first.js" } },
+      { type: "toolCall", callId: "call-2", name: "read_file", input: { filePath: "second.js" } }
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+for (const [label, terminalEvent, message] of [
+  ["error", { type: "error", error: { message: "server exploded" } }, "server exploded"],
+  ["failed", { type: "response.failed", response: { status: "failed", error: { message: "generation failed" } } }, "generation failed"],
+  ["incomplete", { type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } }, "max_output_tokens"]
+]) {
+  test(`rejects OpenAI-compatible responses ${label} terminal events`, async () => {
+    const restore = mockFetch(async (url) => {
+      if (url === "http://localhost:1234/v1/models") {
+        return jsonResponse({ data: [{ id: "chat-model" }] });
+      }
+      return sseResponse(`data: ${JSON.stringify(terminalEvent)}\n\n`);
+    });
+    try {
+      await assert.rejects(async () => {
+        for await (const part of streamLocalChatParts({
+          apiKey: undefined,
+          configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1", openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses })
+        }, [{ role: "user", content: "Fail." }], "chat-model")) {
+          assert.fail(`unexpected streamed part ${JSON.stringify(part)}`);
+        }
+      }, new RegExp(String(message), "u"));
+    } finally {
+      restore();
+    }
+  });
+}
+
+test("rejects streamed OpenAI-compatible chat completion errors", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return jsonResponse({ data: [{ id: "chat-model" }] });
+    }
+    return sseResponse('data: {"error":{"message":"template failed"}}\n\n');
+  });
+  try {
+    await assert.rejects(async () => {
+      for await (const part of streamLocalChatParts({
+        apiKey: undefined,
+        configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1" })
+      }, [{ role: "user", content: "Fail." }], "chat-model")) {
+        assert.fail(`unexpected streamed part ${JSON.stringify(part)}`);
+      }
+    }, /template failed/u);
+  } finally {
+    restore();
+  }
+});
+
+test("rejects bodyless successful OpenAI-compatible generation responses", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return jsonResponse({ data: [{ id: "chat-model" }] });
+    }
+    return new Response(null, { status: 200 });
+  });
+  try {
+    await assert.rejects(async () => {
+      for await (const part of streamLocalChatParts({
+        apiKey: undefined,
+        configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1" })
+      }, [{ role: "user", content: "Fail." }], "chat-model")) {
+        assert.fail(`unexpected streamed part ${JSON.stringify(part)}`);
+      }
+    }, /did not include a response body/u);
+  } finally {
+    restore();
+  }
+});
+
 test("suppresses structured OpenAI-compatible chat tool calls when no tools are offered", async () => {
   /** @type {unknown[]} */
   const bodies = [];
@@ -1423,6 +1675,35 @@ test("streams OpenAI-compatible responses tool-call argument progress", async ()
   }
 });
 
+test("completes Responses tool calls from accumulated item identity", async () => {
+  const events = [
+    { type: "response.output_item.added", item: { id: "fc-1", type: "function_call", call_id: "call-1", name: "create_file" } },
+    { type: "response.function_call_arguments.delta", item_id: "fc-1", delta: "{\"filePath\":\"test.js\",\"content\":\"hello\"}" },
+    { type: "response.function_call_arguments.done", item_id: "fc-1" }
+  ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+  const restore = mockFetch(async () => sseResponse(events));
+  try {
+    const parts = [];
+    for await (const part of streamLocalChatParts({
+      apiKey: undefined,
+      configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1", openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses })
+    }, [{ role: "user", content: "Create a file." }], "chat-model", {
+      tools: [{ name: "create_file", description: "Create a file", inputSchema: { type: "object", properties: {} } }]
+    })) {
+      parts.push(part);
+    }
+
+    assert.deepEqual(parts.at(-1), {
+      type: "toolCall",
+      callId: "call-1",
+      name: "create_file",
+      input: { filePath: "test.js", content: "hello" }
+    });
+  } finally {
+    restore();
+  }
+});
+
 test("streams OpenAI-compatible chat tool-call argument progress", async () => {
   const events = [
     { choices: [{ delta: { tool_calls: [{ index: 0, id: "call-1", function: { name: "create_file", arguments: "{\"filePath\":" } }] } }] },
@@ -1452,6 +1733,65 @@ test("streams OpenAI-compatible chat tool-call argument progress", async () => {
       { type: "toolCallProgress", callId: "call-1", name: "create_file", argumentsText: "{\"filePath\":\"test.js\",\"content\":\"hello\"}" },
       { type: "toolCall", callId: "call-1", name: "create_file", input: { filePath: "test.js", content: "hello" } }
     ]);
+  } finally {
+    restore();
+  }
+});
+
+test("rejects malformed structured OpenAI-compatible tool arguments", async () => {
+  const restore = mockFetch(async (url) => {
+    if (url === "http://localhost:1234/v1/models") {
+      return jsonResponse({ data: [{ id: "chat-model" }] });
+    }
+    assert.equal(url, "http://localhost:1234/v1/chat/completions");
+    return jsonResponse({
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: "call-1",
+            type: "function",
+            function: { name: "read_file", arguments: "{not-json" }
+          }]
+        }
+      }]
+    });
+  });
+  try {
+    await assert.rejects(async () => {
+      for await (const part of streamLocalChatParts({
+        apiKey: undefined,
+        configuration: testConfiguration({ baseUrl: "http://localhost:1234/v1" })
+      }, [{ role: "user", content: "Read a file." }], "chat-model", {
+        tools: [{ name: "read_file", description: "Read a file", inputSchema: { type: "object", properties: {} } }]
+      })) {
+        assert.fail(`unexpected streamed part ${JSON.stringify(part)}`);
+      }
+    }, SyntaxError);
+  } finally {
+    restore();
+  }
+});
+
+test("model discovery stops probing when cancelled", async () => {
+  const controller = new AbortController();
+  const cancellation = new Error("cancelled");
+  controller.abort(cancellation);
+  /** @type {string[]} */
+  const urls = [];
+  const restore = mockFetch(async (url, init) => {
+    urls.push(url);
+    if (init?.signal?.aborted) {
+      throw init.signal.reason;
+    }
+    return jsonResponse({ data: [] });
+  });
+
+  try {
+    await assert.rejects(listLocalModels({
+      apiKey: undefined,
+      configuration: testConfiguration()
+    }, controller.signal), /** @param {unknown} error */ (error) => error === cancellation);
+    assert.equal(urls.length, 1);
   } finally {
     restore();
   }
