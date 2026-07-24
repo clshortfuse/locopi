@@ -10,8 +10,7 @@ node_modules/
 *.log
 .tmp/
 
-# Build and generated output.
-types/
+# Build output.
 out/
 dist/
 coverage/

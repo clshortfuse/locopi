@@ -14,6 +14,7 @@ await updateJsonFile(new URL("package.json", ROOT_URL), (manifest) => {
   const packageJson = readRecord(manifest, "package.json");
   const engines = readRecord(packageJson.engines, "package.json.engines");
   engines.vscode = `^${version}`;
+  delete engines.node;
 });
 
 runNpmPackageLockInstall();
@@ -259,12 +260,20 @@ function runCommand(command, args, options) {
 }
 
 function npmCommand() {
-  return process.platform === "win32" ? "cmd.exe" : "npm";
+  return process.platform === "win32" ? process.env.ComSpec ?? "cmd.exe" : "npm";
 }
 
 /** @param {string[]} args */
 function npmCommandArgs(args) {
-  return process.platform === "win32" ? ["/d", "/s", "/c", "npm", ...args] : args;
+  if (process.platform !== "win32") {
+    return args;
+  }
+  return ["/d", "/s", "/c", ["npm", ...args].map((argument) => windowsCommandArgument(argument)).join(" ")];
+}
+
+/** @param {string} value */
+function windowsCommandArgument(value) {
+  return /^[A-Za-z0-9._:@/\\-]+$/u.test(value) ? value : `"${value.replaceAll('"', String.raw`\"`)}"`;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 
 import { LOCOPI_COMMANDS } from "../lib/vscode/commands.js";
-import { DEFAULT_LOCOPI_CHAT_INSTRUCTIONS_REGEX_REPLACEMENTS, DEFAULT_LOCOPI_CHAT_TOOL_DESCRIPTION_REGEX_REPLACEMENTS, LOCOPI_CHAT_PARTICIPANT_MODEL_SOURCES, LOCOPI_PROVIDERS } from "../lib/vscode/configuration.js";
+import { DEFAULT_LOCOPI_CHAT_INSTRUCTIONS_REGEX_REPLACEMENTS, DEFAULT_LOCOPI_CHAT_TOOL_DESCRIPTION_REGEX_REPLACEMENTS, LOCOPI_CHAT_PARTICIPANT_MODEL_SOURCES, LOCOPI_DISCOVERY_SOURCES, LOCOPI_PROVIDERS } from "../lib/vscode/configuration.js";
 import { LOCOPI_LANGUAGE_MODEL_VENDOR } from "../lib/vscode/language-model-provider.js";
 
 const PACKAGE_PATH = new URL("../package.json", import.meta.url);
@@ -34,7 +34,11 @@ const REQUIRED_FILES = [
   "types/lib/vscode/inline-completions.d.ts",
   "types/lib/vscode/instruction-replacements.d.ts",
   "types/lib/vscode/tool-progress.d.ts",
+  "types/lib/local-api/tool-results.d.ts",
+  "types/lib/local-api/visible-text.d.ts",
   "lib/local-api/client.js",
+  "lib/local-api/tool-results.js",
+  "lib/local-api/visible-text.js",
   "lib/vscode/activate-core.js",
   "lib/vscode/activate.js",
   "lib/vscode/chat-participant.js",
@@ -46,12 +50,16 @@ const REQUIRED_FILES = [
   "lib/vscode/instruction-replacements.js",
   "lib/vscode/language-model-provider.js",
   "lib/vscode/tool-progress.js",
-  "scripts/bump-vscode-engine.js"
+  "scripts/bump-vscode-engine.js",
+  "scripts/check-package-contents.js",
+  "scripts/check-types.js",
+  "scripts/package-vsix.js"
 ];
 const PACKAGE_FILES = [
   ".env.example",
   "README.md",
-  "data",
+  "data/*.js",
+  "data/vscode-instruction-overrides.json",
   "docs",
   "extension.js",
   "lib",
@@ -82,8 +90,13 @@ function checkManifest(manifest) {
   assertEqual(manifest.type, "module", "package type");
   assertEqual(manifest.main, "./extension.js", "extension main");
   assertEqual(manifest.types, "./types/extension.d.ts", "extension declaration entry");
-  assertEqual(readRecord(manifest.engines, "engines").vscode, "^1.129.0", "VS Code engine range");
-  assertEqual(readRecord(manifest.engines, "engines").node, ">=22", "Node engine range");
+  const engines = readRecord(manifest.engines, "engines");
+  assertValidVscodeEngineRange(engines.vscode);
+  assertPropertyAbsent(engines, "node", "Node engine range");
+  assertEqual(manifest.private, true, "private package flag");
+  assertEqual(manifest.publisher, "shortfuse", "package publisher");
+  assertEqual(manifest.license, "UNLICENSED", "package license");
+  assertStringArrayEqual(readArray(manifest.keywords, "keywords"), ["vscode", "chat", "local-models", "ollama", "lm-studio"], "package keywords");
   assertStringArrayEqual(readArray(manifest.activationEvents, "activationEvents"), ["onLanguageModelChat:locopi", "onStartupFinished"], "activation events");
   assertStringArrayEqual(readArray(manifest.enabledApiProposals, "enabledApiProposals"), ["chatStatusItem", "chatProvider", "languageModelThinkingPart"], "enabled API proposals");
   assertStringArrayEqual(readArray(manifest.files, "files"), PACKAGE_FILES, "package files");
@@ -98,10 +111,12 @@ function checkManifest(manifest) {
   assertConfigurationProperty(properties, "locopi.baseUrl", "string", "");
   assertConfigurationProperty(properties, "locopi.inferenceProtocol", "string", "auto");
   assertConfigurationProperty(properties, "locopi.openaiEndpoint", "string", "chat-completions");
+  assertConfigurationProperty(properties, "locopi.endpointDiscovery", "array", [...LOCOPI_DISCOVERY_SOURCES]);
   assertConfigurationProperty(properties, "locopi.authMode", "string", "none");
   assertConfigurationProperty(properties, "locopi.autoLoadModels", "boolean", true);
   assertConfigurationProperty(properties, "locopi.maxOutputTokens", "number", 0);
   assertConfigurationProperty(properties, "locopi.maxInputTokens", "number", 0);
+  assertConfigurationProperty(properties, "locopi.temperature", ["number", "null"], null);
   assertConfigurationProperty(properties, "locopi.reasoningMode", "string", "auto");
   assertConfigurationProperty(properties, "locopi.streamIdleTimeoutMs", "number", 120_000);
   assertConfigurationProperty(properties, "locopi.editProgressIntervalMs", "number", 30_000);
@@ -114,6 +129,8 @@ function checkManifest(manifest) {
   assertConfigurationProperty(properties, "locopi.toolCalling", "string", "auto");
   assertConfigurationProperty(properties, "locopi.toolStrict", "boolean", true);
   assertConfigurationProperty(properties, "locopi.lmstudio.statefulChat", "boolean", true);
+  assertConfigurationProperty(properties, "locopi.lmstudio.mcpPlugins", "array", []);
+  assertConfigurationProperty(properties, "locopi.unsloth.serverTools", "array", []);
   assertConfigurationProperty(properties, "locopi.unsloth.sessionId", "string", "");
   assertConfigurationProperty(properties, "locopi.useModelDefaultCompactionLimit", "boolean", true);
   assertConfigurationProperty(properties, "locopi.compactionFallbackStrategy", "string", "ninety-percent");
@@ -210,13 +227,20 @@ function assertTypesVersions(typesVersions) {
 /**
  * @param {Record<string, import("../data/Local.js").LocalJsonValue>} properties
  * @param {string} key
- * @param {string} expectedType
- * @param {string | number | boolean} expectedDefault
+ * @param {string | string[]} expectedType
+ * @param {import("../data/Local.js").LocalJsonValue} expectedDefault
  */
 function assertConfigurationProperty(properties, key, expectedType, expectedDefault) {
   const property = readRecord(properties[key], key);
-  assertEqual(property.type, expectedType, `${key} type`);
-  assertEqual(property.default, expectedDefault, `${key} default`);
+  assertEqual(JSON.stringify(property.type), JSON.stringify(expectedType), `${key} type`);
+  assertEqual(JSON.stringify(property.default), JSON.stringify(expectedDefault), `${key} default`);
+}
+
+/** @param {import("../data/Local.js").LocalJsonValue} value */
+function assertValidVscodeEngineRange(value) {
+  if (typeof value !== "string" || !/^\^\d+\.\d+\.\d+$/u.test(value)) {
+    throw new Error(`Expected VS Code engine range to use ^major.minor.patch, got ${JSON.stringify(value)}.`);
+  }
 }
 
 /**

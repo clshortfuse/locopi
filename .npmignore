@@ -8,14 +8,12 @@
 *.log
 
 # Development-only files.
-docs/
 scripts/
 test/
 eslint.config.js
 tsconfig.json
 
 # Build and generated output.
-types/
 out/
 dist/
 coverage/
