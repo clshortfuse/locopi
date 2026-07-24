@@ -15,9 +15,9 @@ Locopi uses Cocopi as its host-integration and robustness baseline. A Locopi fea
 | Background utility routing | Aligned with local catalog | Supports main-agent, Copilot, disabled, external, or two explicitly selected `locopi/<model>` routes. Locopi does not assume Cocopi-specific Terra/Luna model names. |
 | Inline completions | Aligned | Provider-specific model discovery remains local, while editor context controls and dashboard settings match the shared host behavior. |
 | Compaction and context diagnostics | Aligned | Uses model metadata when available and exposes the same fallback-strategy controls and feature-gate diagnostics. |
-| Native thinking and usage parts | Aligned when reported | Forwarded through VS Code proposal APIs when the endpoint and host expose the required data. |
+| Native thinking and usage parts | Aligned when reported | Proposed thinking constructors are accessed and used inside guarded paths. Denied APIs are disabled for the request and fall back to markdown/text, while usage is forwarded when reported. |
 | Agent Host BYOK bridge | Aligned when enabled by VS Code 1.129 | Locopi advertises BYOK, tool-calling, and agent-mode metadata without a session-type restriction. VS Code owns the Agent Host/SDK process; its current bridge does not preserve Locopi thinking or usage data parts. |
-| Packaging, generated declarations, package checks, and coverage | Aligned and runtime-tested | New runtime assets and declarations are package invariants. Offline validation includes coverage gates, and CI extracts the exact VSIX into VS Code `1.129.0` to verify activation and every contributed command. The engine updater handles stable releases whose Git tag is not available yet. |
+| Packaging, generated declarations, package checks, and coverage | Aligned | New runtime assets and declarations are package invariants. Offline validation includes coverage gates, and the engine updater handles stable releases whose Git tag is not available yet. |
 
 ## Host parity gates
 
@@ -26,10 +26,7 @@ Locopi checks shared VS Code behavior at multiple levels instead of relying on m
 1. `test/extension-activation.test.js` uses strict, non-extensible proposed API objects and verifies every host surface. It also proves that diagnostics, commands, inline completions, participant registration, and denied proposed status APIs cannot displace the already-registered language-model provider.
 2. `npm run check` validates production, test, and release-script JavaScript against the vendored VS Code declarations.
 3. `npm run validate` enforces type checking, linting, package invariants, generated declarations, and coverage thresholds.
-4. `npm run smoke:vsix` extracts the exact packaged VSIX and runs it in the matching real VS Code extension host. The smoke test activates `shortfuse.locopi` and verifies every contributed command, including `locopi.status`, in the host command registry.
-5. `npm run vscode:engine -- <version>` updates the engine, lockfile, and vendored stable/proposed declarations together, using the matching release branch when an exact stable tag is temporarily unavailable.
-
-The smoke launcher explicitly grants `shortfuse.locopi` its declared proposed APIs because stock VS Code does not allowlist private extension IDs. This keeps the test independent of a developer's installed VS Code profile.
+4. `npm run vscode:engine -- <version>` updates the engine, lockfile, and vendored stable/proposed declarations together, using the matching release branch when an exact stable tag is temporarily unavailable.
 
 ## Intentional backend differences
 

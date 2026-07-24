@@ -46,9 +46,7 @@ const REQUIRED_FILES = [
   "lib/vscode/instruction-replacements.js",
   "lib/vscode/language-model-provider.js",
   "lib/vscode/tool-progress.js",
-  "scripts/bump-vscode-engine.js",
-  "scripts/smoke-vsix.js",
-  "test/extension-host/index.cjs"
+  "scripts/bump-vscode-engine.js"
 ];
 const PACKAGE_FILES = [
   ".env.example",

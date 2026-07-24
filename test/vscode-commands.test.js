@@ -98,6 +98,32 @@ test("status command opens dashboard webview", async () => {
   }
 });
 
+test("status dashboard survives denied native thinking API access", async () => {
+  /** @type {TestWebviewPanel[]} */
+  const panels = [];
+  const vscode = createCommandApiStub({ panels });
+  for (const proposalApi of ["LanguageModelThinkingPart", "ChatResponseThinkingProgressPart"]) {
+    Object.defineProperty(vscode, proposalApi, {
+      get() {
+        throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: languageModelThinkingPart");
+      }
+    });
+  }
+  const context = { subscriptions: [], secrets: { get: async () => {} } };
+  const restore = mockFetch(async () => Response.json({ data: [{ id: "local-model" }] }));
+
+  try {
+    registerLocopiCommands(context, /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)));
+    await vscode.commands.executeCommand(LOCOPI_COMMANDS.status);
+
+    assert.equal(panels.length, 1);
+    assert.match(panels[0].webview.html, /Native thinking/u);
+    assert.match(panels[0].webview.html, /Unavailable/u);
+  } finally {
+    restore();
+  }
+});
+
 test("status dashboard applies replacement settings from webview messages", async () => {
   /** @type {TestWebviewPanel[]} */
   const panels = [];

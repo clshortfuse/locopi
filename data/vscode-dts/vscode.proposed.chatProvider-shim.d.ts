@@ -1,6 +1,6 @@
 /*
- * Compatibility shim for microsoft/vscode 1.129.0's chatProvider proposal.
- * The proposal references ChatLocation without including its declaration.
+ * Local compatibility shim for microsoft/vscode main's vscode.proposed.chatProvider.d.ts.
+ * The proposal currently references ChatLocation without including its declaring proposal.
  */
 
 declare module "vscode" {

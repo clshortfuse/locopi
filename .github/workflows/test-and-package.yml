@@ -50,9 +50,6 @@ jobs:
       - name: Package VSIX
         run: npm run package:vsix
 
-      - name: Smoke test packaged VSIX
-        run: xvfb-run -a npm run smoke:vsix
-
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4
         with:

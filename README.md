@@ -201,14 +201,6 @@ npm run package:vsix
 
 The packaged extension is written to `out/locopi-<version>.vsix`.
 
-Run the packaged extension-host smoke test after packaging:
-
-```powershell
-npm run smoke:vsix
-```
-
-The smoke test downloads the exact `engines.vscode` release when needed, extracts the packaged VSIX, activates it in an isolated real extension host, and verifies that every contributed command is registered. Linux CI runs this step through Xvfb after full validation and packaging.
-
 Update the VS Code engine and vendored stable/proposed declarations together with:
 
 ```powershell

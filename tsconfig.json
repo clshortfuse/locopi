@@ -22,8 +22,7 @@
     "extension.js",
     "lib/**/*.js",
     "scripts/**/*.js",
-    "test/**/*.js",
-    "test/**/*.cjs"
+    "test/**/*.js"
   ],
   "exclude": [
     "node_modules",

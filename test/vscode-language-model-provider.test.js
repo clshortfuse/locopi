@@ -411,49 +411,59 @@ test("reports usage for VS Code context usage", async () => {
   }
 });
 
-test("falls back to text when native language-model thinking parts are denied", async () => {
-  const restore = mockFetch(async (url) => {
-    if (url.endsWith("/models")) {
-      return Response.json({ data: [{ id: "local-model", owned_by: "local" }] });
-    }
-    return Response.json({ choices: [{ message: { reasoning_content: "considering", content: "answer" } }] });
-  });
-  /** @type {string[]} */
-  const logs = [];
-
-  try {
-    const vscode = {
-      ...createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" }),
-      LanguageModelThinkingPart: class {
-        constructor() {
-          throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: languageModelThinkingPart");
-        }
+for (const denialPoint of ["property access", "construction"]) {
+  test(`falls back to text when native language-model thinking-part ${denialPoint} is denied`, async () => {
+    const restore = mockFetch(async (url) => {
+      if (url.endsWith("/models")) {
+        return Response.json({ data: [{ id: "local-model", owned_by: "local" }] });
       }
-    };
-    const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)), {
-      logger: { info(message) { logs.push(message); }, debug() {}, error() {}, show() {}, dispose() {} }
+      return Response.json({ choices: [{ message: { reasoning_content: "considering", content: "answer" } }] });
     });
-    const progress = fakeProgress();
+    /** @type {string[]} */
+    const logs = [];
 
-    await provider.provideLanguageModelChatResponse(
-      /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model", name: "local-model", family: "local", version: "local-model", maxInputTokens: 1000, maxOutputTokens: 100, capabilities: {} }),
-      [/** @type {import("vscode").LanguageModelChatRequestMessage} */ (/** @type {unknown} */ ({ role: vscode.LanguageModelChatMessageRole.User, content: [new vscode.LanguageModelTextPart("think")] }))],
-      /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ (/** @type {unknown} */ ({ tools: [], toolMode: vscode.LanguageModelChatToolMode.Auto })),
-      progress,
-      cancellationToken()
-    );
+    try {
+      const vscode = createVscodeApi({ baseUrl: "http://localhost:1234/v1", model: "local-model" });
+      if (denialPoint === "property access") {
+        Object.defineProperty(vscode, "LanguageModelThinkingPart", {
+          get() {
+            throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: languageModelThinkingPart");
+          }
+        });
+      } else {
+        Object.defineProperty(vscode, "LanguageModelThinkingPart", {
+          value: class {
+            constructor() {
+              throw new Error("Extension 'shortfuse.locopi' CANNOT use API proposal: languageModelThinkingPart");
+            }
+          }
+        });
+      }
+      const provider = createLocopiLanguageModelProvider({ secrets: { async get() {} }, subscriptions: [] }, /** @type {Parameters<typeof createLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)), {
+        logger: { info(message) { logs.push(message); }, debug() {}, error() {}, show() {}, dispose() {} }
+      });
+      const progress = fakeProgress();
 
-    assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), [
-      "<details open><summary>Thinking</summary>\n\n",
-      "considering",
-      "\n\n</details>\n\n",
-      "answer"
-    ]);
-    assert.ok(logs.some((message) => message.includes("native language-model thinking parts are unavailable")));
-  } finally {
-    restore();
-  }
-});
+      await provider.provideLanguageModelChatResponse(
+        /** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "local-model", name: "local-model", family: "local", version: "local-model", maxInputTokens: 1000, maxOutputTokens: 100, capabilities: {} }),
+        [/** @type {import("vscode").LanguageModelChatRequestMessage} */ (/** @type {unknown} */ ({ role: vscode.LanguageModelChatMessageRole.User, content: [new vscode.LanguageModelTextPart("think")] }))],
+        /** @type {import("vscode").ProvideLanguageModelChatResponseOptions} */ (/** @type {unknown} */ ({ tools: [], toolMode: vscode.LanguageModelChatToolMode.Auto })),
+        progress,
+        cancellationToken()
+      );
+
+      assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), [
+        "<details open><summary>Thinking</summary>\n\n",
+        "considering",
+        "\n\n</details>\n\n",
+        "answer"
+      ]);
+      assert.ok(logs.some((message) => message.includes("using text fallback") && message.includes("CANNOT use API proposal: languageModelThinkingPart")));
+    } finally {
+      restore();
+    }
+  });
+}
 
 /** @param {(url: string, init?: RequestInit) => Promise<Response>} handler */
 function mockFetch(handler) {
