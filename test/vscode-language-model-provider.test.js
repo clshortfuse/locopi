@@ -264,7 +264,7 @@ test("returns fallback model immediately for silent model catalog requests", asy
   }
 });
 
-test("advertises agent mode and per-model configuration for tool-capable models", () => {
+test("forces agent mode without proposed edit metadata when model tool support is unknown", () => {
   const configuration = /** @type {import("../lib/vscode/configuration.js").LocopiConfiguration} */ ({
     provider: "openai-compatible",
     model: "agent-model",
@@ -283,7 +283,7 @@ test("advertises agent mode and per-model configuration for tool-capable models"
     inlineCompletions: { enabled: false, model: "auto", maxPrefixCharacters: 6000, maxSuffixCharacters: 2000, timeoutMs: 10_000 },
     chatParticipantModelSource: "selected",
     imageInput: "auto",
-    toolCalling: "auto",
+    toolCalling: "on",
     toolStrict: true,
     lmstudioStatefulChat: true,
     lmstudioMcpPlugins: [],
@@ -299,15 +299,16 @@ test("advertises agent mode and per-model configuration for tool-capable models"
     chatToolDescriptionRegexReplacements: {}
   });
 
-  const information = languageModelInformationFromLocalModel({ id: "agent-model", name: "Agent Model", contextWindow: 32_768, toolCalling: true }, configuration);
+  const information = languageModelInformationFromLocalModel({ id: "agent-model", name: "Agent Model", contextWindow: 32_768 }, configuration);
   const capabilities = /** @type {Record<string, unknown>} */ (information.capabilities);
   const schema = /** @type {{ properties?: Record<string, Record<string, unknown>> }} */ (information.configurationSchema);
 
   assert.equal(information.isBYOK, true);
   assert.equal(information.isUserSelectable, true);
   assert.equal("targetChatSessionType" in information, false);
+  assert.equal(capabilities.toolCalling, true);
   assert.equal(capabilities.agentMode, true);
-  assert.deepEqual(capabilities.editTools, ["apply-patch"]);
+  assert.equal("editTools" in capabilities, false);
   assert.equal(schema.properties?.temperature?.maximum, 2);
   assert.equal(schema.properties?.maxOutputTokens?.default, 16_384);
   assert.deepEqual(schema.properties?.contextSize?.enum, [14_745, 16_384]);
