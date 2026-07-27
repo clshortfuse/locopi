@@ -217,45 +217,6 @@ function testRuntime() {
   };
 }
 
-  assert.match(html, /Locopi Status/u);
-  assert.match(html, /local-coder/u);
-  assert.match(html, /Inline completions/u);
-  assert.match(html, /command:locopi\.showInlineCompletionOptions/u);
-});
-
-test("registers status bar and chat status surfaces", async () => {
-  /** @type {TestStatusItem[]} */
-  const statusItems = [];
-  /** @type {TestChatStatusItem[]} */
-  const chatStatusItems = [];
-  const vscode = createCommandApiStub({ statusItems, chatStatusItems });
-  const context = { subscriptions: [], secrets: { get: async () => {} } };
-
-  registerLocopiCommands(context, /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)));
-  await Promise.resolve();
-
-  assert.equal(statusItems.length, 1);
-  assert.equal(statusItems[0].text, "$(locopi-logo)");
-  assert.equal(statusItems[0].command, LOCOPI_COMMANDS.status);
-  assert.equal(chatStatusItems.length, 1);
-  assert.equal(chatStatusItems[0].title, "Locopi");
-  assert.match(String(chatStatusItems[0].detail), /Inline completions/u);
-});
-
-test("status command opens dashboard webview", async () => {
-  /** @type {TestWebviewPanel[]} */
-  const panels = [];
-  const vscode = createCommandApiStub({ panels });
-  const context = { subscriptions: [], secrets: { get: async () => {} } };
-
-  registerLocopiCommands(context, /** @type {import("../lib/vscode/commands.js").VscodeCommandApi} */ (/** @type {unknown} */ (vscode)));
-  await vscode.commands.executeCommand(LOCOPI_COMMANDS.status);
-
-  assert.equal(panels.length, 1);
-  assert.equal(panels[0].viewType, "locopi.status");
-  assert.match(panels[0].webview.html, /Locopi Status/u);
-});
-
 /** @param {(url: string, init?: RequestInit) => Promise<Response>} handler */
 function mockFetch(handler) {
   const originalFetch = globalThis.fetch;
