@@ -1,3 +1,5 @@
+![Locopi — local model providers for VS Code](./media/promo.png)
+
 # Locopi
 
 Bring local model servers into VS Code Chat.
