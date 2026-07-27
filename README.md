@@ -110,7 +110,7 @@ Locopi uses llama.cpp through the same OpenAI-compatible provider. The only Loco
 3. Start the server on Locopi's default port for zero Locopi configuration:
 
    ```powershell
-   llama-server -m "C:\models\model.gguf" --host 127.0.0.1 --port 1234 --ctx-size 8192
+   llama-server -m "<absolute-path-to-model.gguf>" --host 127.0.0.1 --port 1234 --ctx-size 8192
    ```
 
    If you keep llama.cpp's default `8080` port instead, set `locopi.baseUrl` to `http://localhost:8080` in VS Code Settings.
@@ -159,9 +159,9 @@ Optional llama.cpp notes:
 | `locopi.lmstudio.mcpPlugins` | `[]` | Installed LM Studio MCP plugin IDs offered to native chat. |
 | `locopi.unsloth.serverTools` | `[]` | Explicit opt-in to Unsloth-hosted Python, Bash, or web-search tools. |
 | `locopi.maxOutputTokens` | `0` | Optional generated-token override where supported. `0` uses Locopi's safe advertised output budget instead of leaving the local server uncapped. |
-| `locopi.maxInputTokens` | `0` | Optional input-token cap Locopi advertises to VS Code for compaction. Set this lower for local servers that become slow near their full context window. |
-| `locopi.useModelDefaultCompactionLimit` | `true` | Use local model context-window metadata when available. Set to `false` to use Locopi's fallback context budget instead. |
-| `locopi.compactionFallbackStrategy` | `ninety-percent` | Fallback compaction threshold when model-provided limits are unavailable or disabled. |
+| `locopi.maxInputTokens` | `0` | Optional input-token cap Locopi advertises to VS Code for compaction. Set this lower for local servers that become slow near their resolved compaction budget. |
+| `locopi.useModelDefaultCompactionLimit` | `true` | Use local model context-window metadata as the compaction-budget basis when available. Set to `false` to use Locopi's fallback context window instead. |
+| `locopi.compactionFallbackStrategy` | `ninety-percent` | Advertise 90% of the usable input budget by default, or select `full` to advertise the complete budget after reserving output tokens. |
 | `locopi.temperature` | unset | Optional temperature override. |
 | `locopi.streamIdleTimeoutMs` | `120000` | Stream idle timeout; set `0` to disable. |
 | `locopi.editProgressIntervalMs` | `30000` | Timed progress cadence while large local edit tool arguments are streaming; set `0` to disable timed updates. |

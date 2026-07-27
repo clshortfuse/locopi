@@ -31,7 +31,7 @@ Do **not** use settings like `locopi.lmStudio.baseUrl` or `locopi.lmStudio.apiKe
 - LM Studio installed from the official [LM Studio download page](https://lmstudio.ai/download).
 - A downloaded local model in LM Studio.
 
-LM Studio officially supports macOS, Windows, and Linux, and can run local models such as Llama, Qwen, Mistral, DeepSeek R1, and others.
+LM Studio officially supports macOS, Windows, and Linux, and can run local chat, code, reasoning, and vision models.
 
 ## 1. Install and open LM Studio
 
