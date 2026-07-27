@@ -52,6 +52,7 @@ const REQUIRED_FILES = [
   "lib/vscode/tool-progress.js",
   "scripts/bump-vscode-engine.js",
   "scripts/check-package-contents.js",
+  "scripts/check-release-leaks.js",
   "scripts/check-types.js",
   "scripts/package-vsix.js"
 ];
@@ -84,9 +85,9 @@ function checkManifest(manifest) {
 
   assertEqual(manifest.name, "locopi", "package name");
   assertEqual(manifest.displayName, "Locopi", "display name");
-  assertPropertyAbsent(manifest, "homepage", "package homepage until the repository exists");
-  assertPropertyAbsent(manifest, "bugs", "package bugs URL until the repository exists");
-  assertPropertyAbsent(manifest, "repository", "package repository URL until the repository exists");
+  assertEqual(manifest.homepage, "https://github.com/clshortfuse/locopi", "package homepage");
+  assertEqual(readRecord(manifest.bugs, "bugs").url, "https://github.com/clshortfuse/locopi/issues", "package bugs URL");
+  assertEqual(readRecord(manifest.repository, "repository").url, "https://github.com/clshortfuse/locopi.git", "package repository URL");
   assertEqual(manifest.type, "module", "package type");
   assertEqual(manifest.main, "./extension.js", "extension main");
   assertEqual(manifest.types, "./types/extension.d.ts", "extension declaration entry");

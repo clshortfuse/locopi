@@ -16,7 +16,6 @@ const vsceArgs = [
   "--no-dependencies",
   "--no-rewrite-relative-links",
   "--skip-license",
-  "--allow-missing-repository",
   "--out",
   outputPath
 ];

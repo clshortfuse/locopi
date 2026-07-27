@@ -11,6 +11,14 @@
   "author": "Carlos Lopez Jr. <clshortfuse@gmail.com> (https://shortfuse.org/)",
   "publisher": "shortfuse",
   "license": "UNLICENSED",
+  "homepage": "https://github.com/clshortfuse/locopi",
+  "bugs": {
+    "url": "https://github.com/clshortfuse/locopi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/clshortfuse/locopi.git"
+  },
   "keywords": [
     "vscode",
     "chat",
@@ -272,7 +280,7 @@
         },
         "locopi.maxInputTokens": {
           "default": 0,
-          "description": "Optional maximum input tokens Locopi advertises to VS Code for compaction. The default 0 uses the full resolved model or fallback limit; set a positive value only to override/cap it.",
+          "description": "Optional maximum input tokens Locopi advertises to VS Code for compaction. The default 0 uses the resolved model or fallback compaction budget; set a positive value only to cap it.",
           "minimum": 0,
           "type": "number"
         },
@@ -405,19 +413,19 @@
         },
         "locopi.useModelDefaultCompactionLimit": {
           "default": true,
-          "description": "Use local model context-window metadata as VS Code's compaction threshold when available.",
+          "description": "Use local model context-window metadata as the basis for VS Code's compaction budget when available.",
           "type": "boolean"
         },
         "locopi.compactionFallbackStrategy": {
           "default": "ninety-percent",
-          "description": "Compaction threshold to use when no model-provided context window is available, or when model-provided limits are disabled.",
+          "description": "Compaction safety strategy applied after resolving the model-provided or fallback context window.",
           "enum": [
             "ninety-percent",
             "full"
           ],
           "enumDescriptions": [
-            "Use 90% of the fallback input budget after reserving max output tokens.",
-            "Use the full fallback input budget, delaying VS Code compaction until near the local fallback limit."
+            "Use 90% of the resolved input budget after reserving max output tokens.",
+            "Use the full resolved input budget, delaying VS Code compaction until near the local context limit."
           ],
           "type": "string"
         },
@@ -499,8 +507,8 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "coverage": "node --test --experimental-test-coverage --test-coverage-include=lib/**/*.js --test-coverage-lines=86 --test-coverage-branches=74 --test-coverage-functions=86 test/*.test.js",
     "lint": "eslint .",
-    "package:check": "npm run types:check && node scripts/check-package.js && node scripts/check-package-contents.js",
-    "package:vsix": "npm run types:check && node scripts/check-package.js && node scripts/package-vsix.js",
+    "package:check": "npm run types:check && node scripts/check-package.js && node scripts/check-package-contents.js && node scripts/check-release-leaks.js",
+    "package:vsix": "npm run package:check && node scripts/package-vsix.js",
     "test": "node --test test/*.test.js",
     "types": "node -e \"fs.rmSync('types', { recursive: true, force: true })\" && tsc -p tsconfig.types.json",
     "types:check": "node scripts/check-types.js",
