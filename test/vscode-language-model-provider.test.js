@@ -311,7 +311,7 @@ test("forces agent mode without proposed edit metadata when model tool support i
   assert.equal("editTools" in capabilities, false);
   assert.equal(schema.properties?.temperature?.maximum, 2);
   assert.equal(schema.properties?.maxOutputTokens?.default, 16_384);
-  assert.deepEqual(schema.properties?.contextSize?.enum, [14_745, 16_384]);
+  assert.equal(schema.properties?.contextSize, undefined);
 });
 
 test("applies persisted model configuration to local requests", async () => {

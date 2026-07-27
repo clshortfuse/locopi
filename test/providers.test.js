@@ -667,14 +667,14 @@ test("resolves model and fallback compaction token limits", () => {
   assert.deepEqual(languageModelTokenLimits({ id: "ctx", name: "ctx", contextWindow: 32_000 }, configuration), {
     contextWindow: 32_000,
     defaultInputTokens: 14_054,
-    maxInputTokens: 15_616,
+    maxInputTokens: 14_054,
     maxOutputTokens: 16_384,
     source: "model-fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "huge", name: "huge", contextWindow: 262_144 }, configuration), {
     contextWindow: 262_144,
     defaultInputTokens: 221_184,
-    maxInputTokens: 245_760,
+    maxInputTokens: 221_184,
     maxOutputTokens: 16_384,
     source: "model-fallback"
   });
@@ -688,21 +688,21 @@ test("resolves model and fallback compaction token limits", () => {
   assert.deepEqual(languageModelTokenLimits({ id: "huge", name: "huge", contextWindow: 262_144 }, { ...configuration, useModelDefaultCompactionLimit: false }), {
     contextWindow: 128_000,
     defaultInputTokens: 100_454,
-    maxInputTokens: 111_616,
+    maxInputTokens: 100_454,
     maxOutputTokens: 16_384,
     source: "fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "ctx", name: "ctx", contextWindow: 32_000 }, { ...configuration, maxOutputTokens: 4096 }), {
     contextWindow: 32_000,
     defaultInputTokens: 25_113,
-    maxInputTokens: 27_904,
+    maxInputTokens: 25_113,
     maxOutputTokens: 4096,
     source: "model-fallback"
   });
   assert.deepEqual(languageModelTokenLimits({ id: "fallback", name: "fallback" }, { ...configuration, useModelDefaultCompactionLimit: false }), {
     contextWindow: 128_000,
     defaultInputTokens: 100_454,
-    maxInputTokens: 111_616,
+    maxInputTokens: 100_454,
     maxOutputTokens: 16_384,
     source: "fallback"
   });
