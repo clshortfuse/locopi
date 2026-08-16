@@ -76,6 +76,7 @@
  * @property {number | undefined} [contextWindow]
  * @property {boolean | undefined} [vision]
  * @property {boolean | undefined} [toolCalling]
+ * @property {string[] | undefined} [reasoningEfforts] reasoning_effort levels the endpoint accepts
  * @property {boolean | undefined} [loaded]
  * @property {string | undefined} [instanceId]
  */
@@ -104,6 +105,7 @@ export function listOpenAICompatibleModels(options: OpenAICompatibleOptions): Pr
  * @property {LocalChatTool[] | undefined} [tools]
  * @property {'auto' | 'required' | undefined} [toolMode]
  * @property {boolean | undefined} [enableThinking]
+ * @property {Exclude<import("../vscode/configuration.js").LocopiReasoningEffort, 'auto'> | undefined} [reasoningEffort]
  * @property {import("../vscode/configuration.js").LocopiUnslothServerTool[] | undefined} [serverTools]
  * @property {string | undefined} [serverToolSessionId]
  * @property {((violation: RawLocalToolCallViolation) => void) | undefined} [onRawToolCallViolation]
@@ -145,6 +147,13 @@ export function readLocalUsageSummary(value: unknown): {
     usageKeys: string[];
     cacheFields: string[];
 } | undefined;
+/**
+ * The Response id from a streamed event (`response.id`) or a terminal body (`id`).
+ *
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
+export function readOpenAIResponseId(value: unknown): string | undefined;
 /** @param {unknown} body */
 export function readOpenAIChatCompletionDelta(body: unknown): string;
 /** @param {unknown} body */
@@ -220,6 +229,10 @@ export type LocalModelSummary = {
     contextWindow?: number | undefined;
     vision?: boolean | undefined;
     toolCalling?: boolean | undefined;
+    /**
+     * reasoning_effort levels the endpoint accepts
+     */
+    reasoningEfforts?: string[] | undefined;
     loaded?: boolean | undefined;
     instanceId?: string | undefined;
 };
@@ -241,6 +254,7 @@ export type StreamOpenAICompatibleChatOptions = {
     tools?: LocalChatTool[] | undefined;
     toolMode?: "auto" | "required" | undefined;
     enableThinking?: boolean | undefined;
+    reasoningEffort?: Exclude<import("../vscode/configuration.js").LocopiReasoningEffort, "auto"> | undefined;
     serverTools?: import("../vscode/configuration.js").LocopiUnslothServerTool[] | undefined;
     serverToolSessionId?: string | undefined;
     onRawToolCallViolation?: ((violation: RawLocalToolCallViolation) => void) | undefined;

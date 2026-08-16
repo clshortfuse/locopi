@@ -25,12 +25,13 @@
  */
 /**
  * @param {readonly import("vscode").LanguageModelChatRequestMessage[]} messages
- * @param {{ LanguageModelChatMessageRole: typeof import("vscode").LanguageModelChatMessageRole }} vscode
+ * @param {{ LanguageModelChatMessageRole: typeof import("vscode").LanguageModelChatMessageRole, LanguageModelThinkingPart?: unknown }} vscode
  * @param {string | undefined} systemInstructions
  * @returns {LocalChatMessage[]}
  */
 export function localMessagesFromVscodeLanguageModelMessages(messages: readonly import("vscode").LanguageModelChatRequestMessage[], vscode: {
     LanguageModelChatMessageRole: typeof import("vscode").LanguageModelChatMessageRole;
+    LanguageModelThinkingPart?: unknown;
 }, systemInstructions?: string | undefined): LocalChatMessage[];
 /**
  * Keeps local-provider tool replay well-formed by preserving only complete,
