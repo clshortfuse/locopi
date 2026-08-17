@@ -953,6 +953,9 @@ test("continues a conversation server-side and sends only the new items", async 
     return sseResponse(
       "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_abc\"}}\n\n"
       + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"
+      // The completed event is what makes the response continuable; the id on `response.created`
+      // belongs to a response the endpoint has not finished storing yet.
+      + "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_abc\"}}\n\n"
     );
   });
 
@@ -983,6 +986,56 @@ test("continues a conversation server-side and sends only the new items", async 
     }
     assert.equal(bodies[1].previous_response_id, "resp_abc");
     assert.equal(bodies[1].input, "make it a one-liner", "only the new user turn should be sent");
+  } finally {
+    restore();
+  }
+});
+
+test("an unfinished response is not remembered for continuation", async () => {
+  // A stream that stops before `response.completed` -- a cancelled turn, or a client that gave up
+  // during a long prefill -- leaves the endpoint holding nothing to continue from. Recording its id
+  // anyway made the NEXT turn ask to continue from it, which the endpoint answered with a full
+  // reset: one cancellation turned into a complete re-prefill, and at ~100k tokens that is another
+  // minute of silence which could itself be cancelled.
+  resetConversationContinuations();
+  /** @type {Record<string, unknown>[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return jsonResponse({ data: [{ id: "q38" }] });
+    }
+    bodies.push(JSON.parse(String(init?.body)));
+    // Created and a delta, but no completion.
+    return sseResponse(
+      "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_unfinished\"}}\n\n"
+      + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n"
+    );
+  });
+
+  const configuration = testConfiguration({
+    baseUrl: "http://localhost:8080/v1",
+    inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.responses,
+    openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses
+  });
+
+  try {
+    const first = [{ role: "user", content: "reverse a string" }];
+    for await (const part of streamLocalChatParts({ apiKey: undefined, configuration }, /** @type {never} */ (first), "q38")) {
+      void part;
+    }
+
+    const second = [
+      { role: "user", content: "reverse a string" },
+      { role: "assistant", content: "partial" },
+      { role: "user", content: "make it a one-liner" }
+    ];
+    for await (const part of streamLocalChatParts({ apiKey: undefined, configuration }, /** @type {never} */ (second), "q38")) {
+      void part;
+    }
+
+    assert.equal(bodies[1].previous_response_id, undefined,
+      "an unfinished response must not be offered as a continuation point");
+    assert.ok(Array.isArray(bodies[1].input), "the full history should be sent instead");
   } finally {
     restore();
   }
