@@ -22,7 +22,7 @@ export function streamLocalChat(runtime: LocopiRuntime, messages: LocalChatMessa
  * @param {LocopiRuntime} runtime
  * @param {LocalChatMessage[]} messages
  * @param {string | undefined} [modelId]
- * @param {{ signal?: AbortSignal, tools?: LocalChatTool[], toolMode?: "auto" | "required", maxOutputTokens?: number, temperature?: number, previousResponseId?: string, store?: boolean, onRawToolCallViolation?: (violation: RawLocalToolCallViolation) => void }} [options]
+ * @param {{ signal?: AbortSignal, tools?: LocalChatTool[], toolMode?: "auto" | "required", maxOutputTokens?: number, temperature?: number, reasoningEffort?: Exclude<import("../vscode/configuration.js").LocopiReasoningEffort, 'auto'>, previousResponseId?: string, store?: boolean, onRawToolCallViolation?: (violation: RawLocalToolCallViolation) => void }} [options]
  * @returns {AsyncGenerator<LocalChatResponsePart>}
  */
 export function streamLocalChatParts(runtime: LocopiRuntime, messages: LocalChatMessage[], modelId?: string | undefined, options?: {
@@ -31,6 +31,7 @@ export function streamLocalChatParts(runtime: LocopiRuntime, messages: LocalChat
     toolMode?: "auto" | "required";
     maxOutputTokens?: number;
     temperature?: number;
+    reasoningEffort?: Exclude<import("../vscode/configuration.js").LocopiReasoningEffort, "auto">;
     previousResponseId?: string;
     store?: boolean;
     onRawToolCallViolation?: (violation: RawLocalToolCallViolation) => void;

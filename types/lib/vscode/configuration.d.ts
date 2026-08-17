@@ -70,6 +70,14 @@ export function normalizeProvider(value: unknown): LocopiProvider;
  */
 export function normalizeInferenceProtocol(value: unknown): LocopiInferenceProtocol;
 /**
+ * A level parsed from an untrusted per-request value. `auto`, absent and unrecognized values all
+ * collapse to `undefined`, meaning send nothing.
+ *
+ * @param {unknown} value
+ * @returns {Exclude<LocopiReasoningEffort, 'auto'> | undefined}
+ */
+export function reasoningEffortFromValue(value: unknown): Exclude<LocopiReasoningEffort, "auto"> | undefined;
+/**
  * @param {unknown} value
  * @returns {LocopiOpenAIEndpoint}
  */
@@ -83,6 +91,12 @@ export function locopiProviderBaseUrl(configuration: LocopiConfiguration): strin
 /** @typedef {'chat-completions' | 'responses'} LocopiOpenAIEndpoint */
 /** @typedef {'auto' | 'chat-completions' | 'responses' | 'lmstudio-rest'} LocopiInferenceProtocol */
 /** @typedef {'auto' | 'on' | 'off'} LocopiReasoningMode */
+/**
+ * Endpoints accept different subsets of these levels and reject the rest, so the full set is
+ * offered and the endpoint arbitrates.
+ *
+ * @typedef {'auto' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'} LocopiReasoningEffort
+ */
 /** @typedef {'python' | 'bash' | 'web_search'} LocopiUnslothServerTool */
 /** @typedef {'off' | 'metadata' | 'events' | 'payloads'} LocopiDebugLevel */
 /** @typedef {'off' | 'replace' | 'append'} LocopiChatInstructionsPlacement */
@@ -118,6 +132,16 @@ export namespace LOCOPI_REASONING_MODES {
     export let on: "on";
     export let off: "off";
 }
+export namespace LOCOPI_REASONING_EFFORTS {
+    let auto_2: "auto";
+    export { auto_2 as auto };
+    export let none: "none";
+    export let minimal: "minimal";
+    export let low: "low";
+    export let medium: "medium";
+    export let high: "high";
+    export let xhigh: "xhigh";
+}
 export namespace LOCOPI_DEBUG_LEVELS {
     let off_1: "off";
     export { off_1 as off };
@@ -135,8 +159,8 @@ export namespace LOCOPI_CHAT_INSTRUCTIONS_MODES { }
 export const DEFAULT_LOCOPI_CHAT_INSTRUCTIONS_REGEX_REPLACEMENTS: Readonly<Record<string, string>>;
 export const DEFAULT_LOCOPI_CHAT_TOOL_DESCRIPTION_REGEX_REPLACEMENTS: Readonly<Record<string, string>>;
 export namespace LOCOPI_CAPABILITY_MODES {
-    let auto_2: "auto";
-    export { auto_2 as auto };
+    let auto_3: "auto";
+    export { auto_3 as auto };
     let on_1: "on";
     export { on_1 as on };
     let off_3: "off";
@@ -196,6 +220,11 @@ export type LocopiDiscoverySource = "openai-compatible" | "lmstudio-rest" | "oll
 export type LocopiOpenAIEndpoint = "chat-completions" | "responses";
 export type LocopiInferenceProtocol = "auto" | "chat-completions" | "responses" | "lmstudio-rest";
 export type LocopiReasoningMode = "auto" | "on" | "off";
+/**
+ * Endpoints accept different subsets of these levels and reject the rest, so the full set is
+ * offered and the endpoint arbitrates.
+ */
+export type LocopiReasoningEffort = "auto" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
 export type LocopiUnslothServerTool = "python" | "bash" | "web_search";
 export type LocopiDebugLevel = "off" | "metadata" | "events" | "payloads";
 export type LocopiChatInstructionsPlacement = "off" | "replace" | "append";

@@ -7,8 +7,9 @@ import { downloadLmStudioRestModel, getLmStudioRestModelDownloadStatus, listLmSt
 import { listOllamaModels, ollamaChatDelta, streamOllamaChat } from "../lib/local-api/ollama.js";
 import { inferenceProtocolOrder, listLocalModels, lmStudioRestDiscoveryBaseUrls, ollamaDiscoveryBaseUrls, openAICompatibleDiscoveryBaseUrls, streamLocalChatParts } from "../lib/local-api/client.js";
 import { listOpenAICompatibleModels, readLocalUsageSummary, readOpenAIChatCompletionDelta, readOpenAIChatCompletionReasoningDelta, readOpenAIResponseDelta, readOpenAIResponseReasoningDelta } from "../lib/local-api/openai-compatible.js";
+import { conversationDigest, rememberConversationContinuation, resetConversationContinuations, resolveConversationContinuation } from "../lib/local-api/continuation.js";
 import { emptyLocalResponseText, hydrateLocalMessagesWithVscodeImageResources, languageModelInformationFromLocalModel, languageModelTokenLimits } from "../lib/vscode/language-model-provider.js";
-import { LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS, LOCOPI_COMPACTION_FALLBACK_STRATEGIES, LOCOPI_DEBUG_LEVELS, LOCOPI_DISCOVERY_SOURCES, LOCOPI_INFERENCE_PROTOCOLS, LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, resolveChatInstructions } from "../lib/vscode/configuration.js";
+import { LOCOPI_CHAT_INSTRUCTIONS_PLACEMENTS, LOCOPI_COMPACTION_FALLBACK_STRATEGIES, LOCOPI_DEBUG_LEVELS, LOCOPI_DISCOVERY_SOURCES, LOCOPI_INFERENCE_PROTOCOLS, LOCOPI_OPENAI_ENDPOINTS, LOCOPI_PROVIDERS, reasoningEffortFromValue, resolveChatInstructions } from "../lib/vscode/configuration.js";
 
 const VSCODE_STUB = {
   LanguageModelChatMessageRole: {
@@ -868,6 +869,332 @@ test("reads llama.cpp tool support from server props", async () => {
   } finally {
     restore();
   }
+});
+
+test("sends reasoning_effort on OpenAI-compatible chat completions", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return jsonResponse({ data: [{ id: "q38" }] });
+    }
+    assert.equal(url, "http://localhost:8080/v1/chat/completions");
+    requestBody = JSON.parse(String(init?.body));
+    return sseResponse("data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\n");
+  });
+  try {
+    const parts = [];
+    for await (const part of streamLocalChatParts({
+      apiKey: undefined,
+      configuration: testConfiguration({
+        baseUrl: "http://localhost:8080/v1",
+        inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.chatCompletions
+      })
+    }, [{ role: "user", content: "Think briefly." }], "q38", { reasoningEffort: "low" })) {
+      parts.push(part);
+    }
+    assert.equal(requestBody?.reasoning_effort, "low");
+    assert.deepEqual(parts, [{ type: "text", text: "done" }]);
+  } finally {
+    restore();
+  }
+});
+
+test("keeps assistant thinking parts out of replayed content", () => {
+  // A string-valued thinking part is structurally identical to a text part, which is how
+  // reasoning leaks into content when it is not detected.
+  class LanguageModelThinkingPart {
+    /** @param {string | string[]} value */
+    constructor(value) {
+      this.value = value;
+    }
+  }
+  const vscode = {
+    LanguageModelChatMessageRole: VSCODE_STUB.LanguageModelChatMessageRole,
+    LanguageModelThinkingPart
+  };
+  const messages = [
+    { role: 1, content: [{ value: "Refactor this." }] },
+    {
+      role: 2,
+      content: [
+        new LanguageModelThinkingPart("I should use early returns."),
+        { value: "Here is the refactor." }
+      ]
+    },
+    { role: 1, content: [{ value: "Now explain it." }] }
+  ];
+
+  const local = localMessagesFromVscodeLanguageModelMessages(
+    /** @type {never} */ (messages),
+    /** @type {never} */ (vscode)
+  );
+  const assistant = local.find((message) => message.role === "assistant");
+  assert.equal(assistant?.content, "Here is the refactor.", "reasoning must not be merged into content");
+
+  // An array-valued thinking part must be excluded too.
+  const arrayLocal = localMessagesFromVscodeLanguageModelMessages(
+    /** @type {never} */ ([{ role: 2, content: [new LanguageModelThinkingPart(["a", "b"]), { value: "answer" }] }]),
+    /** @type {never} */ (vscode)
+  );
+  assert.equal(arrayLocal[0]?.content, "answer");
+});
+
+test("continues a conversation server-side and sends only the new items", async () => {
+  resetConversationContinuations();
+  /** @type {Record<string, unknown>[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return jsonResponse({ data: [{ id: "q38" }] });
+    }
+    assert.ok(url.endsWith("/responses"), `expected the responses endpoint, got ${url}`);
+    bodies.push(JSON.parse(String(init?.body)));
+    return sseResponse(
+      "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_abc\"}}\n\n"
+      + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"
+      // The completed event is what makes the response continuable; the id on `response.created`
+      // belongs to a response the endpoint has not finished storing yet.
+      + "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_abc\"}}\n\n"
+    );
+  });
+
+  const configuration = testConfiguration({
+    baseUrl: "http://localhost:8080/v1",
+    inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.responses,
+    openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses
+  });
+
+  try {
+    // Turn 1: nothing known yet, so the full history goes out with no continuation.
+    const first = [{ role: "user", content: "reverse a string" }];
+    for await (const part of streamLocalChatParts({ apiKey: undefined, configuration }, /** @type {never} */ (first), "q38")) {
+      void part;
+    }
+    assert.equal(bodies[0].previous_response_id, undefined);
+    assert.equal(bodies[0].store, true);
+
+    // Turn 2: history starts with turn 1, so only the NEW items should be sent. The assistant turn
+    // is dropped because the endpoint already holds its own copy of what it generated.
+    const second = [
+      { role: "user", content: "reverse a string" },
+      { role: "assistant", content: "s[::-1]" },
+      { role: "user", content: "make it a one-liner" }
+    ];
+    for await (const part of streamLocalChatParts({ apiKey: undefined, configuration }, /** @type {never} */ (second), "q38")) {
+      void part;
+    }
+    assert.equal(bodies[1].previous_response_id, "resp_abc");
+    assert.equal(bodies[1].input, "make it a one-liner", "only the new user turn should be sent");
+  } finally {
+    restore();
+  }
+});
+
+test("an unfinished response is not remembered for continuation", async () => {
+  // A stream that stops before `response.completed` -- a cancelled turn, or a client that gave up
+  // during a long prefill -- leaves the endpoint holding nothing to continue from. Recording its id
+  // anyway made the NEXT turn ask to continue from it, which the endpoint answered with a full
+  // reset: one cancellation turned into a complete re-prefill, and at ~100k tokens that is another
+  // minute of silence which could itself be cancelled.
+  resetConversationContinuations();
+  /** @type {Record<string, unknown>[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return jsonResponse({ data: [{ id: "q38" }] });
+    }
+    bodies.push(JSON.parse(String(init?.body)));
+    // Created and a delta, but no completion.
+    return sseResponse(
+      "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_unfinished\"}}\n\n"
+      + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n"
+    );
+  });
+
+  const configuration = testConfiguration({
+    baseUrl: "http://localhost:8080/v1",
+    inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.responses,
+    openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses
+  });
+
+  try {
+    const first = [{ role: "user", content: "reverse a string" }];
+    for await (const part of streamLocalChatParts({ apiKey: undefined, configuration }, /** @type {never} */ (first), "q38")) {
+      void part;
+    }
+
+    const second = [
+      { role: "user", content: "reverse a string" },
+      { role: "assistant", content: "partial" },
+      { role: "user", content: "make it a one-liner" }
+    ];
+    for await (const part of streamLocalChatParts({ apiKey: undefined, configuration }, /** @type {never} */ (second), "q38")) {
+      void part;
+    }
+
+    assert.equal(bodies[1].previous_response_id, undefined,
+      "an unfinished response must not be offered as a continuation point");
+    assert.ok(Array.isArray(bodies[1].input), "the full history should be sent instead");
+  } finally {
+    restore();
+  }
+});
+
+test("continuation falls back to the full history when the conversation is unknown", async () => {
+  resetConversationContinuations();
+  /** @type {Record<string, unknown>[]} */
+  const bodies = [];
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return jsonResponse({ data: [{ id: "q38" }] });
+    }
+    bodies.push(JSON.parse(String(init?.body)));
+    return sseResponse("data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n");
+  });
+  try {
+    // A rewritten/compacted history matches nothing: send everything rather than splice the wrong
+    // conversation onto the request.
+    for await (const part of streamLocalChatParts({
+      apiKey: undefined,
+      configuration: testConfiguration({
+        baseUrl: "http://localhost:8080/v1",
+        inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.responses,
+        openaiEndpoint: LOCOPI_OPENAI_ENDPOINTS.responses
+      })
+    }, /** @type {never} */ ([
+      { role: "user", content: "unrelated" },
+      { role: "assistant", content: "reply" },
+      { role: "user", content: "next" }
+    ]), "q38")) {
+      void part;
+    }
+    assert.equal(bodies[0].previous_response_id, undefined);
+    assert.ok(Array.isArray(bodies[0].input), "the whole history should be sent as typed items");
+  } finally {
+    restore();
+  }
+});
+
+test("conversation digest and continuation resolution", () => {
+  resetConversationContinuations();
+  const turn1 = /** @type {never} */ ([{ role: "user", content: "a" }]);
+  const turn2 = /** @type {never} */ ([
+    { role: "user", content: "a" },
+    { role: "assistant", content: "b", toolCalls: [{ callId: "c1", name: "t", input: {} }] },
+    { role: "tool", toolCallId: "c1", content: "result" },
+    { role: "user", content: "c" }
+  ]);
+
+  // Digest is content-sensitive: a different tool result must not match.
+  assert.notEqual(conversationDigest(turn1), conversationDigest(turn2));
+  assert.equal(conversationDigest(turn1), conversationDigest(/** @type {never} */ ([{ role: "user", content: "a" }])));
+
+  assert.equal(resolveConversationContinuation(turn2), undefined, "nothing remembered yet");
+
+  rememberConversationContinuation(turn1, "resp_1");
+  const resolved = resolveConversationContinuation(turn2);
+  assert.equal(resolved?.previousResponseId, "resp_1");
+  // Leading assistant turn stripped; the tool result and the new user turn remain.
+  assert.deepEqual(resolved?.delta.map((message) => message.role), ["tool", "user"]);
+
+  // A delta containing only assistant turns has nothing new to send, so it declines rather than
+  // issuing a request the endpoint cannot advance.
+  const assistantOnly = resolveConversationContinuation(/** @type {never} */ ([
+    { role: "user", content: "a" },
+    { role: "assistant", content: "only assistant" }
+  ]));
+  assert.equal(assistantOnly, undefined);
+});
+
+test("exposes thinking effort inline in the chat input, not buried in the config panel", () => {
+  const information = languageModelInformationFromLocalModel(
+    { id: "q38", name: "q38", contextWindow: 262_144 },
+    testConfiguration()
+  );
+  const schema = /** @type {{ properties?: Record<string, Record<string, unknown>> }} */ (
+    Reflect.get(information, "configurationSchema")
+  );
+  const effort = /** @type {Record<string, unknown>} */ (schema?.properties?.reasoningEffort);
+  assert.ok(effort, "the model must advertise a thinking-effort option");
+  // "navigation" is what VS Code renders beside the model name; anything else hides it in the
+  // model configuration panel where users will not find it.
+  assert.equal(effort.group, "navigation");
+  assert.equal(effort.title, "Thinking Effort");
+  const values = /** @type {string[]} */ (effort.enum);
+  const labels = /** @type {string[]} */ (effort.enumItemLabels);
+  const descriptions = /** @type {string[]} */ (effort.enumDescriptions);
+  assert.deepEqual(values, ["auto", "none", "minimal", "low", "medium", "high", "xhigh"]);
+  assert.deepEqual(labels, ["Auto", "None", "Minimal", "Low", "Medium", "High", "Extra High"]);
+  assert.equal(values.length, labels.length);
+  assert.equal(values.length, descriptions.length);
+  assert.equal(effort.default, "auto");
+});
+
+test("offers only the thinking-effort levels the endpoint advertises", () => {
+  // NInfer's template accepts none/low/medium/xhigh and rejects minimal/high with a 400, so
+  // offering the full set turns the menu into a source of failed requests.
+  const advertised = languageModelInformationFromLocalModel(
+    { id: "q38", name: "q38", contextWindow: 262_144, reasoningEfforts: ["xhigh", "none", "low", "medium"] },
+    testConfiguration()
+  );
+  const schema = /** @type {{ properties?: Record<string, Record<string, unknown>> }} */ (
+    Reflect.get(advertised, "configurationSchema")
+  );
+  const effort = /** @type {Record<string, unknown>} */ (schema?.properties?.reasoningEffort);
+  // Menu order is canonical, not the order the endpoint happened to list.
+  assert.deepEqual(effort.enum, ["auto", "none", "low", "medium", "xhigh"]);
+  assert.deepEqual(effort.enumItemLabels, ["Auto", "None", "Low", "Medium", "Extra High"]);
+  assert.equal(/** @type {string[]} */ (effort.enumDescriptions).length, 5);
+
+  // An unknown level is ignored rather than offered.
+  const partial = languageModelInformationFromLocalModel(
+    { id: "q38", name: "q38", reasoningEfforts: ["low", "nonsense"] },
+    testConfiguration()
+  );
+  const partialSchema = /** @type {{ properties?: Record<string, Record<string, unknown>> }} */ (
+    Reflect.get(partial, "configurationSchema")
+  );
+  assert.deepEqual(partialSchema?.properties?.reasoningEffort?.enum, ["auto", "low"]);
+});
+
+test("sends the per-request reasoning effort from the model configuration UI", async () => {
+  /** @type {Record<string, unknown> | undefined} */
+  let requestBody;
+  const restore = mockFetch(async (url, init) => {
+    if (url.endsWith("/models")) {
+      return jsonResponse({ data: [{ id: "q38" }] });
+    }
+    requestBody = JSON.parse(String(init?.body));
+    return sseResponse("data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\n");
+  });
+  try {
+    for await (const part of streamLocalChatParts({
+      apiKey: undefined,
+      configuration: testConfiguration({
+        baseUrl: "http://localhost:8080/v1",
+        inferenceProtocol: LOCOPI_INFERENCE_PROTOCOLS.chatCompletions
+      })
+    }, [{ role: "user", content: "Be quick." }], "q38", { reasoningEffort: "none" })) {
+      void part;
+    }
+    assert.equal(requestBody?.reasoning_effort, "none");
+  } finally {
+    restore();
+  }
+});
+
+test("parses per-request reasoning effort values from the model configuration UI", () => {
+  assert.equal(reasoningEffortFromValue("medium"), "medium");
+  // "auto" is the UI's inherit option and must not reach the wire.
+  assert.equal(reasoningEffortFromValue("auto"), undefined);
+  // Untrusted values collapse to "send nothing" rather than being forwarded blindly.
+  assert.equal(reasoningEffortFromValue("enormous"), undefined);
+  assert.equal(reasoningEffortFromValue(7), undefined);
+  assert.equal(reasoningEffortFromValue(null), undefined);
+  // How absence actually arrives: a stored configuration object with no such key.
+  const storedConfiguration = /** @type {Record<string, unknown>} */ ({});
+  assert.equal(reasoningEffortFromValue(storedConfiguration.reasoningEffort), undefined);
 });
 
 test("prefers llama.cpp loaded context over GGUF training context", async () => {

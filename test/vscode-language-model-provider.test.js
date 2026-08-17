@@ -630,18 +630,30 @@ for (const denialPoint of ["property access", "construction"]) {
         cancellationToken()
       );
 
-      assert.deepEqual(progress.parts.map((part) => /** @type {{ value?: string }} */ (part).value), [
-        "<details open><summary>Thinking</summary>\n\n",
-        "considering",
-        "\n\n</details>\n\n",
-        "answer"
-      ]);
-      assert.deepEqual(progress.parts.map((part) => /** @type {{ metadata?: unknown }} */ (part).metadata), [
-        { locopi_hidden_progress: "reasoning" },
-        { locopi_hidden_progress: "reasoning" },
-        { locopi_hidden_progress: "reasoning" },
-        undefined
-      ]);
+      // Scoped to text parts: this test covers the markdown FALLBACK rendering. The response also
+      // carries a reasoning-continuity data part, which has no `value` and is covered by its own
+      // tests in providers.test.js.
+      assert.deepEqual(
+        progress.parts.filter((part) => typeof /** @type {{ value?: unknown }} */ (part).value === "string")
+          .map((part) => /** @type {{ value?: string }} */ (part).value),
+        [
+          "<details open><summary>Thinking</summary>\n\n",
+          "considering",
+          "\n\n</details>\n\n",
+          "answer"
+        ]
+      );
+      // Text parts only, for the same reason as above.
+      assert.deepEqual(
+        progress.parts.filter((part) => typeof /** @type {{ value?: unknown }} */ (part).value === "string")
+          .map((part) => /** @type {{ metadata?: unknown }} */ (part).metadata),
+        [
+          { locopi_hidden_progress: "reasoning" },
+          { locopi_hidden_progress: "reasoning" },
+          { locopi_hidden_progress: "reasoning" },
+          undefined
+        ]
+      );
       assert.ok(logs.some((message) => message.includes("using text fallback") && message.includes("CANNOT use API proposal: languageModelThinkingPart")));
     } finally {
       restore();
