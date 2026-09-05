@@ -163,6 +163,97 @@ test("bootstrap provider persists and retains protected local model history", as
   assert.deepEqual(stored, ["configured-model", "historical-model"]);
 });
 
+test("successful discovery prunes stale protected model history and keeps it pruned on later failures", async () => {
+  const state = new Map([["locopi.protectedModelIds.v1", ["stale-model"]]]);
+  /** @type {readonly string[] | undefined} */
+  let stored;
+  const vscode = createVscodeApi({ model: "configured-model" });
+  const context = {
+    subscriptions: [],
+    globalState: {
+      get(/** @type {string} */ key) {
+        return state.get(key);
+      },
+      async update(/** @type {string} */ key, /** @type {readonly string[]} */ value) {
+        state.set(key, [...value]);
+        stored = value;
+      }
+    }
+  };
+  const boundary = registerFailClosedLocopiLanguageModelProvider(context, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)));
+
+  const beforeDiscovery = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(beforeDiscovery?.map((model) => model.id)), new Set(["configured-model", "stale-model"]));
+
+  let discoveryFails = false;
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      if (discoveryFails) {
+        throw new Error("discovery unavailable");
+      }
+      return [/** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "fresh-model" })];
+    },
+    async provideLanguageModelChatResponse() {},
+    async provideTokenCount() {
+      return 1;
+    }
+  });
+  const discovered = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(discovered?.map((model) => model.id)), new Set(["configured-model", "fresh-model"]));
+  assert.deepEqual(stored, ["configured-model", "fresh-model"]);
+
+  discoveryFails = true;
+  const afterFailure = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(afterFailure?.map((model) => model.id)), new Set(["configured-model", "fresh-model"]));
+  assert.deepEqual(stored, ["configured-model", "fresh-model"]);
+});
+
+test("protected model history stays pruned in session when persisting fails", async () => {
+  const state = new Map([["locopi.protectedModelIds.v1", ["stale-model"]]]);
+  const vscode = createVscodeApi({ model: "configured-model" });
+  /** @type {string[]} */
+  const errors = [];
+  const context = {
+    subscriptions: [],
+    globalState: {
+      get(/** @type {string} */ key) {
+        return state.get(key);
+      },
+      async update() {
+        throw new Error("storage unavailable");
+      }
+    }
+  };
+  const boundary = registerFailClosedLocopiLanguageModelProvider(context, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)), {
+    logger: { debug() {}, info() {}, error(message) { errors.push(message); }, dispose() {} }
+  });
+
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      return [/** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "fresh-model" })];
+    },
+    async provideLanguageModelChatResponse() {},
+    async provideTokenCount() {
+      return 1;
+    }
+  });
+  const discovered = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(discovered?.map((model) => model.id)), new Set(["configured-model", "fresh-model"]));
+  assert.ok(errors.some((message) => message.includes("could not be stored")));
+
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      throw new Error("discovery unavailable");
+    },
+    async provideLanguageModelChatResponse() {},
+    async provideTokenCount() {
+      return 1;
+    }
+  });
+  const afterFailure = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(afterFailure?.map((model) => model.id)), new Set(["configured-model", "fresh-model"]));
+});
+
 test("bootstrap provider handles unavailable implementation and delegate discovery failures locally", async () => {
   const vscode = createVscodeApi({ model: "configured-model" });
   const progress = fakeProgress();
