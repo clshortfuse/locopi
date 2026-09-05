@@ -208,6 +208,52 @@ test("successful discovery prunes stale protected model history and keeps it pru
   assert.deepEqual(stored, ["configured-model", "fresh-model"]);
 });
 
+test("protected model history stays pruned in session when persisting fails", async () => {
+  const state = new Map([["locopi.protectedModelIds.v1", ["stale-model"]]]);
+  const vscode = createVscodeApi({ model: "configured-model" });
+  /** @type {string[]} */
+  const errors = [];
+  const context = {
+    subscriptions: [],
+    globalState: {
+      get(/** @type {string} */ key) {
+        return state.get(key);
+      },
+      async update() {
+        throw new Error("storage unavailable");
+      }
+    }
+  };
+  const boundary = registerFailClosedLocopiLanguageModelProvider(context, /** @type {Parameters<typeof registerFailClosedLocopiLanguageModelProvider>[1]} */ (/** @type {unknown} */ (vscode)), {
+    logger: { debug() {}, info() {}, error(message) { errors.push(message); }, dispose() {} }
+  });
+
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      return [/** @type {import("vscode").LanguageModelChatInformation} */ ({ id: "fresh-model" })];
+    },
+    async provideLanguageModelChatResponse() {},
+    async provideTokenCount() {
+      return 1;
+    }
+  });
+  const discovered = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(discovered?.map((model) => model.id)), new Set(["configured-model", "fresh-model"]));
+  assert.ok(errors.some((message) => message.includes("could not be stored")));
+
+  boundary.setDelegate({
+    async provideLanguageModelChatInformation() {
+      throw new Error("discovery unavailable");
+    },
+    async provideLanguageModelChatResponse() {},
+    async provideTokenCount() {
+      return 1;
+    }
+  });
+  const afterFailure = await vscode.languageModelProvider?.provideLanguageModelChatInformation({ silent: true }, cancellationToken());
+  assert.deepEqual(new Set(afterFailure?.map((model) => model.id)), new Set(["configured-model", "fresh-model"]));
+});
+
 test("bootstrap provider handles unavailable implementation and delegate discovery failures locally", async () => {
   const vscode = createVscodeApi({ model: "configured-model" });
   const progress = fakeProgress();
